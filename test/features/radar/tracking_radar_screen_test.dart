@@ -6,6 +6,8 @@
 // Optional: RADAR_I18N_EXTRA=<dir with radar.<lang>.json> merges not-yet-
 // merged keys; FONTS_DIR=<dir with NotoSansBengali/Arabic> renders bn/ar.
 
+import 'package:exam_guard/core/localization/app_localization.dart'
+    show AppLocaleContext;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -190,7 +192,7 @@ Future<ProviderContainer> _pump(
                 themeMode: brightness == Brightness.dark
                     ? ThemeMode.dark
                     : ThemeMode.light,
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.appLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 home: screen,

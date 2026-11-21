@@ -1,6 +1,7 @@
 // Hall screen and dashboard tile: every state renders without overflow on
 // a small phone, light and dark, in all three languages.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -151,7 +152,7 @@ Future<void> _pump(
               theme: AppTheme.lightTheme,
               darkTheme: AppTheme.darkTheme,
               themeMode: mode,
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.appLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               home: RepaintBoundary(key: _boundary, child: child),

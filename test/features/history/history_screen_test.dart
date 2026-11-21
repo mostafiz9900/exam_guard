@@ -1,6 +1,7 @@
 // History screen renders without overflow on a small phone, light and dark,
 // and shows the empty state when nothing is saved.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
 import 'package:exam_guard/core/theme/app_theme.dart';
@@ -90,7 +91,7 @@ Future<void> _pump(
               theme: AppTheme.lightTheme,
               darkTheme: AppTheme.darkTheme,
               themeMode: mode,
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.appLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               home: const HistoryScreen(),

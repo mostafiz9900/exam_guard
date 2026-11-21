@@ -9,6 +9,7 @@
 // Camera and share sheet are faked through provider overrides; nothing
 // touches a real plugin.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -176,7 +177,7 @@ Future<_Harness> _pump(
               theme: AppTheme.lightTheme,
               darkTheme: AppTheme.darkTheme,
               themeMode: mode,
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.appLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               routerConfig: router,

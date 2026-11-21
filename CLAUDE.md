@@ -22,7 +22,7 @@
 ## 🧭 Project Context
 - **Name**: Pahara – Exam Hall Security (app id `com.it24617.pahara.app`; Dart package still `exam_guard`)
 - **Purpose**: Help exam invigilators detect hidden electronic devices (BLE scan, magnetometer, RF meter) and log violations
-- **Stack**: Flutter 3.47 (fvm) · hooks_riverpod 3.4 (no codegen) · go_router · Hive · flutter_blue_plus · sensors_plus
+- **Stack**: Flutter 3.50 (fvm) · material_ui · hooks_riverpod 3.4 (no codegen) · go_router · Hive · flutter_blue_plus · sensors_plus
 - **Current Phase**: [MVP / Growth / Maintenance]
 - **Target Users**: [to be filled]
 - **Critical Paths**: [to be filled]
@@ -64,7 +64,7 @@ Full list: .claude/memory/rules.md
 [Run /r-memory-scan to auto-fill]
 
 ## 🛠️ Dev Commands
-- Flutter binary: `~/fvm/default/bin/flutter` (not on PATH)
+- Flutter binary: `.fvm/flutter_sdk/bin/flutter` (pinned 3.50; `~/fvm/default` is still 3.47.6, so don't use it)
 - Install: `fvm flutter pub get`
 - Run: `fvm flutter run`
 - Build: `fvm flutter build apk` / `fvm flutter build ios`

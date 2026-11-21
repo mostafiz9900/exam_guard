@@ -2,6 +2,7 @@
 // (safe area, at most 90% high, drag handle), and the device details sheet
 // can always be closed — even with a long activity history on a small phone.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -72,7 +73,7 @@ void main() {
           child: Builder(
             builder: (context) => AppScreenSize(
               builder: (_) => MaterialApp(
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.appLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 home: Scaffold(

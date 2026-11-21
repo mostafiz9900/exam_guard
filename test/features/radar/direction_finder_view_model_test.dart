@@ -2,6 +2,7 @@
 // compass and fake BLE packets, and the sheet on a small phone.
 // Screenshots: DIR_SHOTS=<dir> flutter test <this file>
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -273,7 +274,7 @@ void main() {
                   theme: AppTheme.lightTheme,
                   darkTheme: AppTheme.darkTheme,
                   themeMode: mode,
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.appLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   home: RepaintBoundary(

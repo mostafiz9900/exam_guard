@@ -5,6 +5,7 @@
 //
 // The magnetometer and the shared buzzer are faked; no real sensor is used.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -154,7 +155,7 @@ Future<_Harness> _pump(
                 theme: AppTheme.lightTheme,
                 darkTheme: AppTheme.darkTheme,
                 themeMode: mode,
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.appLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 routerConfig: router,

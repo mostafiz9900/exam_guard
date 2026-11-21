@@ -1,3 +1,4 @@
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -83,7 +84,7 @@ Future<ProviderContainer> _pump(
           builder: (context) => AppScreenSize(
             builder: (_) => MaterialApp(
               theme: AppTheme.darkTheme,
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.appLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               home: screen,

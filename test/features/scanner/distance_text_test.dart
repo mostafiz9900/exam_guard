@@ -1,5 +1,6 @@
 // Approximate distance shown to invigilators instead of raw dBm.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:exam_guard/features/scanner/model/distance_estimate.dart';
 import 'package:exam_guard/features/scanner/model/scanned_device_model.dart';
@@ -44,7 +45,7 @@ void main() {
           saveLocale: false,
           child: Builder(
             builder: (context) => MaterialApp(
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.appLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               home: const SizedBox(key: Key('ready')),

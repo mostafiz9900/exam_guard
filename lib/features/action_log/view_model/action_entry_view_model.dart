@@ -203,7 +203,7 @@ class ActionEntryViewModel extends Notifier<ActionEntryState> {
   /// [IncidentEvidence.window], or null. Never starts a scan to get it.
   IncidentEvidence? evidenceFor(String deviceId) {
     final id = deviceId.trim();
-    if (id.isEmpty || !ref.exists(scannerViewModelProvider)) return null;
+    if (id.isEmpty || !ref.read(scannerViewModelProvider.exists)) return null;
     final h = ref.read(scannerViewModelProvider.notifier).historyOf(id);
     if (h == null) return null;
     final from = DateTime.now().subtract(IncidentEvidence.window);

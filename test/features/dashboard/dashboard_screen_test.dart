@@ -8,6 +8,7 @@
 // fakes with a settable state; the session uses the real view model on an
 // in-memory storage.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -236,7 +237,7 @@ Future<_Harness> _pump(
                 theme: AppTheme.lightTheme,
                 darkTheme: AppTheme.darkTheme,
                 themeMode: ref.watch(themeModeViewModelProvider),
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.appLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 routerConfig: router,

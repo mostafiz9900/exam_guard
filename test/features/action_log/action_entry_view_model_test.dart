@@ -129,7 +129,7 @@ void main() {
   test('evidence never starts the scanner just to read history', () async {
     final vm = container.read(actionEntryViewModelProvider.notifier);
     expect(vm.evidenceFor('AA:BB'), isNull);
-    expect(container.exists(scannerViewModelProvider), isFalse);
+    expect(container.read(scannerViewModelProvider.exists), isFalse);
     await save(vm);
     final log = container.read(sessionViewModelProvider)!.deviceLogs.single;
     expect(log.evidence, isNull);

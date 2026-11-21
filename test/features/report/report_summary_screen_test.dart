@@ -2,6 +2,7 @@
 // seat heat map, photo viewer, PDF export/share (faked), navigation and the
 // report view model's exporting / error states. Small phone, light and dark.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -253,7 +254,7 @@ Future<_Harness> _pump(
               theme: AppTheme.lightTheme,
               darkTheme: AppTheme.darkTheme,
               themeMode: mode,
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.appLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               routerConfig: router,

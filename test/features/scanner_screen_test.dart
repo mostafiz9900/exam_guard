@@ -3,6 +3,8 @@
 //
 // Set SCREENSHOTS=1 to also write PNGs to build/screenshots/scanner_*.png.
 
+import 'package:exam_guard/core/localization/app_localization.dart'
+    show AppLocaleContext;
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -199,7 +201,7 @@ Future<void> _pumpScreen(
                 theme: AppTheme.lightTheme,
                 darkTheme: AppTheme.darkTheme,
                 themeMode: themeMode,
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.appLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 home: const WirelessScannerScreen(),

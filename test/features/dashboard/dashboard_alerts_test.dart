@@ -1,6 +1,7 @@
 // Baseline card and new-device alerts on a small phone: honest disabled
 // state, compact line after the baseline, red banner and alerts sheet.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -68,7 +69,7 @@ Future<_FakeScanner> _pump(
           builder: (context) => AppScreenSize(
             builder: (_) => MaterialApp(
               theme: AppTheme.darkTheme,
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.appLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               home: Scaffold(

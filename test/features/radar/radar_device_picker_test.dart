@@ -1,6 +1,7 @@
 // Choosing what the tracking radar follows: the in-screen picker (no
 // target yet) and "Track another device" (switch while tracking).
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -125,7 +126,7 @@ Future<ProviderContainer> _pump(
                 theme: AppTheme.lightTheme,
                 darkTheme: AppTheme.darkTheme,
                 themeMode: mode,
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.appLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 home: screen,

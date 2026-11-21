@@ -3,6 +3,7 @@
 // small phone in light/dark and all three languages.
 // Screenshots: NODE_SHOTS=<dir> flutter test <this file>
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -99,7 +100,7 @@ Future<_Rig> _pump(
               theme: AppTheme.lightTheme,
               darkTheme: AppTheme.darkTheme,
               themeMode: mode,
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.appLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               home: RepaintBoundary(key: _boundary, child: child),

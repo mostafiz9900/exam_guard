@@ -3,6 +3,7 @@
 // fake packets, the shared buzzer, the guide sheet and the incident hand-off.
 // No real radio, permission or audio plugin is touched.
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:async';
 
 import 'dart:io';
@@ -332,7 +333,7 @@ class _Harness {
                   theme: AppTheme.lightTheme,
                   darkTheme: AppTheme.darkTheme,
                   themeMode: mode,
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.appLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   routerConfig: router,

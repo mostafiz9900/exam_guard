@@ -158,7 +158,7 @@ final hallMapProvider = Provider.autoDispose<HallMapData>((ref) {
   final hall = ref.watch(hallViewModelProvider);
   final placements = ref.watch(hallMapViewModelProvider);
   // Never start a scan just for the map; use trust only if it is running.
-  final trusted = ref.exists(scannerViewModelProvider)
+  final trusted = ref.read(scannerViewModelProvider.exists)
       ? ref.watch(scannerViewModelProvider.select((s) => s.trustedIds))
       : const <String>{};
   return buildHallMap(

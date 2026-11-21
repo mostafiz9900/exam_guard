@@ -2,6 +2,7 @@
 // screen flow, and every state on a small phone in light/dark × en/bn/ar.
 // Screenshots: MAP_SHOTS=<dir> flutter test <this file>
 
+import 'package:exam_guard/core/localization/app_localization.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -352,7 +353,7 @@ void main() {
                   theme: AppTheme.lightTheme,
                   darkTheme: AppTheme.darkTheme,
                   themeMode: mode,
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.appLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                 ),
