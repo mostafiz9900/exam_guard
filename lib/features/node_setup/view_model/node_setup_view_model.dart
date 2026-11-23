@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
 import 'package:exam_guard/core/services/logger/app_logger.dart';
+import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/features/hall/view_model/hall_view_model.dart';
 import 'package:exam_guard/features/node_setup/model/node_setup_protocol.dart';
 import 'package:exam_guard/features/node_setup/repository/node_setup_repository.dart';
@@ -54,6 +55,9 @@ class NodeSetupState {
     this.step = NodeSetupStep.prepare,
     this.candidates = const [],
     this.bluetoothOff = false,
+    this.isRequestingPermissions = false,
+    this.permissionStatus,
+    this.scanProblem,
     this.connectingId,
     this.info,
     this.networks = const [],
@@ -73,6 +77,9 @@ class NodeSetupState {
   /// Nodes in setup mode nearby, strongest first.
   final List<SetupNodeCandidate> candidates;
   final bool bluetoothOff;
+  final bool isRequestingPermissions;
+  final AppPermissionStatus? permissionStatus;
+  final BleScanError? scanProblem;
 
   /// Bluetooth id being connected to, while connecting.
   final String? connectingId;
@@ -113,6 +120,9 @@ class NodeSetupState {
     NodeSetupStep? step,
     List<SetupNodeCandidate>? candidates,
     bool? bluetoothOff,
+    bool? isRequestingPermissions,
+    AppPermissionStatus? Function()? permissionStatus,
+    BleScanError? Function()? scanProblem,
     String? Function()? connectingId,
     NodeSetupInfo? Function()? info,
     List<NodeNetwork>? networks,
@@ -129,6 +139,12 @@ class NodeSetupState {
     step: step ?? this.step,
     candidates: candidates ?? this.candidates,
     bluetoothOff: bluetoothOff ?? this.bluetoothOff,
+    isRequestingPermissions:
+        isRequestingPermissions ?? this.isRequestingPermissions,
+    permissionStatus: permissionStatus != null
+        ? permissionStatus()
+        : this.permissionStatus,
+    scanProblem: scanProblem != null ? scanProblem() : this.scanProblem,
     connectingId: connectingId != null ? connectingId() : this.connectingId,
     info: info != null ? info() : this.info,
     networks: networks ?? this.networks,
@@ -154,6 +170,7 @@ class NodeSetupViewModel extends Notifier<NodeSetupState> {
   late AppLogger _logger;
   StreamSubscription<List<SetupNodeCandidate>>? _searchSub;
   StreamSubscription<BleAdapterStatus>? _adapterSub;
+  StreamSubscription<BleScanError?>? _scanProblemSub;
   StreamSubscription<NodeSetupUpdate>? _applySub;
   NodeSetupLink? _link;
 
@@ -164,6 +181,7 @@ class NodeSetupViewModel extends Notifier<NodeSetupState> {
     ref.onDispose(() {
       _stopSearch();
       _adapterSub?.cancel();
+      _scanProblemSub?.cancel();
       _applySub?.cancel();
       final link = _link;
       _link = null;
@@ -173,13 +191,40 @@ class NodeSetupViewModel extends Notifier<NodeSetupState> {
   }
 
   /// Starts (or restarts) looking for nodes in setup mode.
-  void startSearch() {
+  Future<void> startSearch() async {
+    if (state.isRequestingPermissions) return;
     _stopSearch();
     state = state.copyWith(
       step: NodeSetupStep.search,
       candidates: const [],
       errorKey: () => null,
+      isRequestingPermissions: true,
+      permissionStatus: () => null,
+      scanProblem: () => null,
     );
+    try {
+      final permission = await _repo.requestScanPermissions();
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        isRequestingPermissions: false,
+        permissionStatus: () => permission,
+      );
+      if (permission != AppPermissionStatus.granted) return;
+
+      _scanProblemSub ??= _repo.scanProblem().listen((problem) {
+        if (!ref.mounted || state.step != NodeSetupStep.search) return;
+        state = state.copyWith(scanProblem: () => problem);
+      });
+    } catch (e, st) {
+      _logger.warning('Node Bluetooth permission request failed', e, st);
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        isRequestingPermissions: false,
+        errorKey: () => 'node_err_search',
+      );
+      return;
+    }
+
     _adapterSub ??= _repo.adapterStatus().listen((s) {
       if (!ref.mounted) return;
       state = state.copyWith(bluetoothOff: s != BleAdapterStatus.on);
@@ -201,7 +246,13 @@ class NodeSetupViewModel extends Notifier<NodeSetupState> {
   void _stopSearch() {
     _searchSub?.cancel();
     _searchSub = null;
+    _scanProblemSub?.cancel();
+    _scanProblemSub = null;
   }
+
+  Future<bool> openAppSettings() => _repo.openAppSettings();
+
+  Future<bool> openLocationSettings() => _repo.openLocationSettings();
 
   /// Connects to [candidate] and moves on to the Wi-Fi step.
   Future<void> select(SetupNodeCandidate candidate) async {

@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:exam_guard/core/services/bluetooth/i_ble_gatt.dart';
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
 import 'package:exam_guard/features/node_setup/model/node_setup_protocol.dart';
 
@@ -93,11 +94,12 @@ class NodeSetupLink {
 
 /// Finds Pahara nodes in setup mode and talks to them over Bluetooth.
 class NodeSetupRepository {
-  NodeSetupRepository(this._ble, this._gatt, this._storage);
+  NodeSetupRepository(this._ble, this._gatt, this._storage, this._permissions);
 
   final IBluetoothService _ble;
   final IBleGatt _gatt;
   final ILocalStorage _storage;
+  final IPermissionService _permissions;
 
   static const String _scanOwner = 'node_setup';
   static const String _ssidKey = 'node_setup_last_ssid';
@@ -106,6 +108,15 @@ class NodeSetupRepository {
   static const Duration _stale = Duration(seconds: 8);
 
   Stream<BleAdapterStatus> adapterStatus() => _ble.adapterStatus();
+
+  Future<AppPermissionStatus> requestScanPermissions() =>
+      _permissions.requestBluetoothScan();
+
+  Stream<BleScanError?> scanProblem() => _ble.scanProblem;
+
+  Future<bool> openAppSettings() => _permissions.openSettings();
+
+  Future<bool> openLocationSettings() => _permissions.openLocationSettings();
 
   /// Nodes in setup mode nearby, strongest first. Scans while listened to.
   Stream<List<SetupNodeCandidate>> nearbyNodes() {
@@ -193,5 +204,6 @@ final nodeSetupRepositoryProvider = Provider<NodeSetupRepository>(
     ref.watch(bluetoothServiceProvider),
     ref.watch(bleGattProvider),
     ref.watch(localStorageProvider),
+    ref.watch(permissionServiceProvider),
   ),
 );

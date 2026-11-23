@@ -4,6 +4,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:exam_guard/core/localization/app_localization.dart';
 import 'package:exam_guard/core/navigation/app_navigator.dart';
+import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/theme/app_colors.dart';
 import 'package:exam_guard/core/theme/app_dimens.dart';
 import 'package:exam_guard/core/utils/size_extensions.dart';
@@ -379,14 +381,50 @@ class _SearchStep extends ConsumerWidget {
           text: found.isEmpty
               ? 'node_search_text'.tr()
               : 'node_search_pick'.tr(),
-          busy: found.isEmpty && !state.bluetoothOff,
+          busy:
+              found.isEmpty &&
+              !state.bluetoothOff &&
+              !state.isRequestingPermissions &&
+              state.permissionStatus != AppPermissionStatus.denied &&
+              state.permissionStatus != AppPermissionStatus.permanentlyDenied &&
+              state.scanProblem != BleScanError.locationOff &&
+              state.errorKey == null,
         ),
+        if (state.isRequestingPermissions)
+          const Center(child: CircularProgressIndicator()),
         if (state.bluetoothOff)
           _Notice(
             icon: Icons.bluetooth_disabled_rounded,
             text: 'node_bt_off'.tr(),
           ),
-        if (state.errorKey != null) _Notice(text: state.errorKey!.tr()),
+        if (state.permissionStatus == AppPermissionStatus.denied) ...[
+          _Notice(text: 'node_search_permission_denied'.tr()),
+          TextButton(
+            key: const Key('node_retry_permission_button'),
+            onPressed: () => vm.startSearch(),
+            child: Text('node_retry'.tr()),
+          ),
+        ],
+        if (state.permissionStatus ==
+            AppPermissionStatus.permanentlyDenied) ...[
+          _Notice(text: 'node_search_permission_permanent'.tr()),
+          TextButton(
+            key: const Key('node_open_app_settings_button'),
+            onPressed: () => vm.openAppSettings(),
+            child: Text('node_open_app_settings'.tr()),
+          ),
+        ],
+        if (state.scanProblem == BleScanError.locationOff) ...[
+          _Notice(text: 'node_search_location_off'.tr()),
+          TextButton(
+            key: const Key('node_open_location_settings_button'),
+            onPressed: () => vm.openLocationSettings(),
+            child: Text('node_open_location_settings'.tr()),
+          ),
+        ],
+        if (state.scanProblem != BleScanError.locationOff &&
+            state.errorKey != null)
+          _Notice(text: state.errorKey!.tr()),
         for (final (i, c) in found.indexed)
           Card(
             margin: EdgeInsets.only(bottom: AppDimens.spacingSmall),

@@ -4,12 +4,14 @@
 // Screenshots: NODE_SHOTS=<dir> flutter test <this file>
 
 import 'package:exam_guard/core/localization/app_localization.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:exam_guard/core/services/bluetooth/i_ble_gatt.dart';
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
 import 'package:exam_guard/core/theme/app_theme.dart';
 import 'package:exam_guard/core/utils/size_extensions.dart';
@@ -62,6 +64,7 @@ class _Rig {
   final ble = FakeBle();
   final node = FakeNodeLink();
   late final gatt = FakeGatt(node);
+  final permissions = FakePermissions();
   final storage = FakeStorage();
 }
 
@@ -91,6 +94,7 @@ Future<_Rig> _pump(
             () => FakeSession(running: r.exam),
           ),
           bluetoothServiceProvider.overrideWithValue(r.ble),
+          permissionServiceProvider.overrideWithValue(r.permissions),
           bleGattProvider.overrideWithValue(r.gatt),
           localStorageProvider.overrideWithValue(r.storage),
         ],
@@ -162,6 +166,27 @@ void main() {
   });
 
   group('wizard', () {
+    testWidgets('explains when Android Location blocks BLE discovery', (
+      tester,
+    ) async {
+      final r = await _pump(tester, const NodeSetupScreen());
+      await _tap(tester, find.byKey(const Key('node_find_button')));
+      r.ble.problems.add(BleScanError.locationOff);
+      await _settle(tester);
+
+      expect(
+        find.text(
+          'On this Android device, turn on Location (GPS) to scan for Bluetooth devices.',
+        ),
+        findsOneWidget,
+      );
+      await _tap(
+        tester,
+        find.byKey(const Key('node_open_location_settings_button')),
+      );
+      expect(r.permissions.locationSettingsOpened, 1);
+    });
+
     testWidgets('find → Wi-Fi → node tests it → done, live in the hall', (
       tester,
     ) async {

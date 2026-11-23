@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:exam_guard/core/services/bluetooth/i_ble_gatt.dart';
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
 import 'package:exam_guard/features/hall/model/hall_models.dart';
 import 'package:exam_guard/features/hall/view_model/hall_view_model.dart';
@@ -38,6 +39,7 @@ class FakeStorage implements ILocalStorage {
 class FakeBle implements IBluetoothService {
   final records = StreamController<BleScanRecord>.broadcast();
   final adapter = StreamController<BleAdapterStatus>.broadcast();
+  final problems = StreamController<BleScanError?>.broadcast();
   final Set<String> owners = {};
 
   void hear(String id, String name, int rssi, {List<String>? services}) =>
@@ -58,6 +60,12 @@ class FakeBle implements IBluetoothService {
   Stream<BleScanRecord> get scanRecords => records.stream;
 
   @override
+  Stream<BleScanError?> get scanProblem async* {
+    yield null;
+    yield* problems.stream;
+  }
+
+  @override
   Stream<BleAdapterStatus> adapterStatus() async* {
     yield BleAdapterStatus.on;
     yield* adapter.stream;
@@ -72,6 +80,31 @@ class FakeBle implements IBluetoothService {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
+}
+
+class FakePermissions implements IPermissionService {
+  AppPermissionStatus status = AppPermissionStatus.granted;
+  int requests = 0;
+  int appSettingsOpened = 0;
+  int locationSettingsOpened = 0;
+
+  @override
+  Future<AppPermissionStatus> requestBluetoothScan() async {
+    requests++;
+    return status;
+  }
+
+  @override
+  Future<bool> openSettings() async {
+    appSettingsOpened++;
+    return true;
+  }
+
+  @override
+  Future<bool> openLocationSettings() async {
+    locationSettingsOpened++;
+    return true;
+  }
 }
 
 /// How the fake node's Wi-Fi test ends.

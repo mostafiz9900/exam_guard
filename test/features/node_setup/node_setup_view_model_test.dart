@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:exam_guard/core/services/bluetooth/i_ble_gatt.dart';
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
 import 'package:exam_guard/features/hall/view_model/hall_view_model.dart';
 import 'package:exam_guard/features/node_setup/model/node_setup_protocol.dart';
@@ -93,6 +94,7 @@ void main() {
     late FakeBle ble;
     late FakeNodeLink node;
     late FakeGatt gatt;
+    late FakePermissions permissions;
     late FakeStorage storage;
     late ProviderContainer c;
 
@@ -109,10 +111,12 @@ void main() {
       ble = FakeBle();
       node = FakeNodeLink();
       gatt = FakeGatt(node);
+      permissions = FakePermissions();
       storage = FakeStorage();
       c = ProviderContainer(
         overrides: [
           bluetoothServiceProvider.overrideWithValue(ble),
+          permissionServiceProvider.overrideWithValue(permissions),
           bleGattProvider.overrideWithValue(gatt),
           localStorageProvider.overrideWithValue(storage),
           hallViewModelProvider.overrideWith(FakeHall.new),
@@ -123,7 +127,7 @@ void main() {
     });
 
     Future<void> findAndPick() async {
-      vm().startSearch();
+      await vm().startSearch();
       await settle();
       ble.hear('BB:01', 'Pahara-Setup-A1B2C3', -50);
       await settle();
@@ -134,7 +138,7 @@ void main() {
     test(
       'search lists only setup nodes, strongest first, while open',
       () async {
-        vm().startSearch();
+        await vm().startSearch();
         await settle();
         expect(ble.owners, contains('node_setup'));
         ble
@@ -149,6 +153,43 @@ void main() {
         await vm().select(read().candidates.first);
         await settle();
         expect(ble.owners, isEmpty, reason: 'scan stops once connecting');
+      },
+    );
+
+    test('requests scan permissions before starting BLE discovery', () async {
+      permissions.status = AppPermissionStatus.denied;
+      await vm().startSearch();
+      expect(permissions.requests, 1);
+      expect(read().permissionStatus, AppPermissionStatus.denied);
+      expect(ble.owners, isEmpty);
+
+      permissions.status = AppPermissionStatus.granted;
+      await vm().startSearch();
+      expect(permissions.requests, 2);
+      expect(ble.owners, contains('node_setup'));
+    });
+
+    test('permanently denied permission can open app settings', () async {
+      permissions.status = AppPermissionStatus.permanentlyDenied;
+      await vm().startSearch();
+      expect(read().permissionStatus, AppPermissionStatus.permanentlyDenied);
+      expect(ble.owners, isEmpty);
+
+      await vm().openAppSettings();
+      expect(permissions.appSettingsOpened, 1);
+    });
+
+    test(
+      'surfaces location scan problems and opens location settings',
+      () async {
+        await vm().startSearch();
+        await settle();
+        ble.problems.add(BleScanError.locationOff);
+        await settle();
+        expect(read().scanProblem, BleScanError.locationOff);
+
+        await vm().openLocationSettings();
+        expect(permissions.locationSettingsOpened, 1);
       },
     );
 
