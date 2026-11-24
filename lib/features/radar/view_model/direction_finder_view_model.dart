@@ -112,14 +112,14 @@ class DirectionFinderViewModel extends Notifier<DirectionState> {
   Timer? _timeout;
   Timer? _silence;
   Set<String> _targets = const {};
-  DateTime? _lastHeadingAt;
+  String? _targetDeviceId;
   DateTime _lastPublish = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   DirectionState build() {
     _repo = ref.watch(directionRepositoryProvider);
     _logger = ref.watch(appLoggerProvider);
-    _aliases = FinderAliases(ref, _logger);
+    _aliases = FinderAliases(ref, _logger)..watch(_refreshAliases);
     _room = ref.read(sessionViewModelProvider)?.roomNumber ?? '';
     ref.onDispose(_stop);
     _headingSub = _repo.headings().listen(
@@ -134,23 +134,31 @@ class DirectionFinderViewModel extends Notifier<DirectionState> {
     return DirectionState(frontHeading: _repo.frontHeading(_room));
   }
 
+  void _refreshAliases() {
+    final id = _targetDeviceId;
+    if (!ref.mounted || id == null || state.phase != DirectionPhase.turning) {
+      return;
+    }
+    _targets = _aliases.of(id);
+  }
+
   void _onHeading(HeadingReading h) {
     if (!ref.mounted) return;
     final now = DateTime.now();
-    final previous = state.heading;
-    var tooFast = state.tooFast;
-    final last = _lastHeadingAt;
-    if (previous != null && last != null) {
-      final dt = now.difference(last).inMilliseconds / 1000;
-      if (dt > 0) {
-        tooFast = turnTo(previous, h.degrees).abs() / dt > maxTurnRate;
-      }
-    }
-    _lastHeadingAt = now;
     _recent.add(h.degrees);
     if (_recent.length > 10) _recent.removeAt(0);
-    // ~15 Hz is plenty for the dial.
-    if (now.difference(_lastPublish).inMilliseconds < 66) return;
+    // ~15 Hz is plenty for the dial. Measure turn rate over the same
+    // interval as the published heading so high-rate (60 Hz) sensors don't
+    // divide a 66 ms angle delta by a 16 ms sample gap.
+    final sincePublishMs = now.difference(_lastPublish).inMilliseconds;
+    if (sincePublishMs < 66) return;
+    final previous = state.heading;
+    var tooFast = false;
+    if (previous != null && sincePublishMs > 0) {
+      tooFast =
+          turnTo(previous, h.degrees).abs() / (sincePublishMs / 1000) >
+          maxTurnRate;
+    }
     _lastPublish = now;
     state = state.copyWith(
       heading: () => h.degrees,
@@ -164,6 +172,7 @@ class DirectionFinderViewModel extends Notifier<DirectionState> {
     if (state.headingUnavailable) return;
     _signalSub?.cancel();
     _finder.clear();
+    _targetDeviceId = deviceId;
     _targets = _aliases.of(deviceId);
     state = state.copyWith(
       phase: DirectionPhase.turning,
@@ -176,7 +185,12 @@ class DirectionFinderViewModel extends Notifier<DirectionState> {
     _signalSub = _repo
         .signals()
         .where((s) => _targets.contains(s.deviceId))
-        .listen(_onSignal);
+        .listen(
+          _onSignal,
+          onError: (Object e, StackTrace st) {
+            _logger.warning('Direction finder signal error', e, st);
+          },
+        );
     _timeout?.cancel();
     _timeout = Timer(maxTurn, finish);
     _armSilence();

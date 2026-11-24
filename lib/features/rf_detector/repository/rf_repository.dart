@@ -50,8 +50,17 @@ class RfRepository {
   Future<AppPermissionStatus> requestPermissions() =>
       _permissions.requestBluetoothScan();
 
-  Future<bool> isBluetoothOn() async =>
-      await _bluetooth.adapterStatus().first == BleAdapterStatus.on;
+  Future<bool> isBluetoothOn() async {
+    try {
+      final status = await _bluetooth
+          .adapterStatus()
+          .firstWhere((s) => s != BleAdapterStatus.unknown)
+          .timeout(const Duration(milliseconds: 1500));
+      return status == BleAdapterStatus.on;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Current adapter status, then every change.
   Stream<BleAdapterStatus> adapterStatus() => _bluetooth.adapterStatus();

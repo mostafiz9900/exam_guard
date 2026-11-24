@@ -113,6 +113,23 @@ void main() {
     expect(state.errorKey, RfDetectorViewModel.bluetoothOffErrorKey);
   });
 
+  test('waits past initial unknown adapter status on iOS cold start', () async {
+    bluetooth.status = BleAdapterStatus.unknown;
+    container = ProviderContainer(
+      overrides: [
+        bluetoothServiceProvider.overrideWithValue(bluetooth),
+        permissionServiceProvider.overrideWithValue(GrantedPermissions()),
+      ],
+    );
+    container.listen(rfDetectorViewModelProvider, (_, _) {});
+    await pumpEventQueue();
+    bluetooth.adapter.add(BleAdapterStatus.on);
+    await pumpEventQueue();
+    final state = container.read(rfDetectorViewModelProvider);
+    expect(state.isMeasuring, isTrue);
+    expect(state.isBluetoothOff, isFalse);
+  });
+
   test('Bluetooth turned off mid-session stops measuring', () async {
     await start();
     bluetooth.adapter.add(BleAdapterStatus.off);

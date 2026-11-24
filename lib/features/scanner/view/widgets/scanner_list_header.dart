@@ -5,8 +5,12 @@ import 'package:exam_guard/core/theme/app_dimens.dart';
 import 'package:exam_guard/core/utils/size_extensions.dart';
 import 'package:exam_guard/features/scanner/view_model/scanner_view_model.dart';
 
+/// Which view is shown under [ScannerListHeader]: this phone's list, its
+/// radar map, or devices heard by connected ESP32 sensor nodes / hall peers.
+enum ScannerViewMode { list, radar, nodes }
+
 /// Filter chips, the discovered count, the list order (Stable / Nearest
-/// first) and the List / Radar map switch.
+/// first) and the List / Radar map / Sensor nodes switch.
 /// Pinned under the app bar while the device list scrolls.
 class ScannerListHeader extends StatelessWidget {
   const ScannerListHeader({
@@ -15,11 +19,13 @@ class ScannerListHeader extends StatelessWidget {
     required this.onFilterChanged,
     required this.deviceCount,
     required this.signalCount,
-    required this.isRadarMap,
-    required this.onRadarMapChanged,
+    required this.viewMode,
+    required this.onViewModeChanged,
     required this.sortMode,
     required this.onSortModeChanged,
     this.transportCounts = const {},
+    this.filterCounts = const {},
+    this.remoteDeviceCount = 0,
   });
 
   final ScanSortMode sortMode;
@@ -29,6 +35,9 @@ class ScannerListHeader extends StatelessWidget {
   /// appears once anything other than BLE is in the list.
   final Map<DeviceTransport, int> transportCounts;
 
+  /// Live match count per filter chip so users immediately see active tabs.
+  final Map<DeviceFilter, int> filterCounts;
+
   final DeviceFilter filter;
   final ValueChanged<DeviceFilter> onFilterChanged;
 
@@ -37,8 +46,11 @@ class ScannerListHeader extends StatelessWidget {
 
   /// BLE addresses behind [deviceCount].
   final int signalCount;
-  final bool isRadarMap;
-  final ValueChanged<bool> onRadarMapChanged;
+  final ScannerViewMode viewMode;
+  final ValueChanged<ScannerViewMode> onViewModeChanged;
+
+  /// Total devices currently reported by ESP32 sensor nodes / hall peers.
+  final int remoteDeviceCount;
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +73,37 @@ class ScannerListHeader extends StatelessWidget {
                   Padding(
                     padding: EdgeInsetsDirectional.only(end: 6.w),
                     child: FilterChip(
-                      label: Text(f.labelKey.tr()),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(f.labelKey.tr()),
+                          if ((filterCounts[f] ?? 0) > 0) ...[
+                            SizedBox(width: 4.w),
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 5.w,
+                                vertical: 1.h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (filter == f
+                                        ? scheme.onSecondaryContainer
+                                        : scheme.onSurfaceVariant)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10.r),
+                              ),
+                              child: Text(
+                                '${filterCounts[f]}',
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  color: filter == f
+                                      ? scheme.onSecondaryContainer
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                       selected: filter == f,
                       showCheckmark: false,
                       visualDensity: VisualDensity.compact,
@@ -138,30 +180,32 @@ class ScannerListHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-                SizedBox(width: 4.w),
-                PopupMenuButton<ScanSortMode>(
-                  tooltip: 'scan_sort_tooltip'.tr(
-                    args: {'mode': sortMode.labelKey.tr()},
+                if (viewMode != ScannerViewMode.nodes) ...[
+                  SizedBox(width: 4.w),
+                  PopupMenuButton<ScanSortMode>(
+                    tooltip: 'scan_sort_tooltip'.tr(
+                      args: {'mode': sortMode.labelKey.tr()},
+                    ),
+                    initialValue: sortMode,
+                    onSelected: onSortModeChanged,
+                    icon: Icon(
+                      sortMode == ScanSortMode.stable
+                          ? Icons.low_priority_rounded
+                          : Icons.near_me_rounded,
+                      color: scheme.primary,
+                    ),
+                    itemBuilder: (_) => [
+                      for (final m in ScanSortMode.values)
+                        CheckedPopupMenuItem(
+                          value: m,
+                          checked: m == sortMode,
+                          child: Text(m.labelKey.tr()),
+                        ),
+                    ],
                   ),
-                  initialValue: sortMode,
-                  onSelected: onSortModeChanged,
-                  icon: Icon(
-                    sortMode == ScanSortMode.stable
-                        ? Icons.low_priority_rounded
-                        : Icons.near_me_rounded,
-                    color: scheme.primary,
-                  ),
-                  itemBuilder: (_) => [
-                    for (final m in ScanSortMode.values)
-                      CheckedPopupMenuItem(
-                        value: m,
-                        checked: m == sortMode,
-                        child: Text(m.labelKey.tr()),
-                      ),
-                  ],
-                ),
+                ],
                 SizedBox(width: 6.w),
-                SegmentedButton<bool>(
+                SegmentedButton<ScannerViewMode>(
                   showSelectedIcon: false,
                   style: const ButtonStyle(
                     visualDensity: VisualDensity.compact,
@@ -169,18 +213,27 @@ class ScannerListHeader extends StatelessWidget {
                   ),
                   segments: [
                     ButtonSegment(
-                      value: false,
+                      value: ScannerViewMode.list,
                       icon: const Icon(Icons.view_list_rounded, size: 18),
                       tooltip: 'scan_view_list'.tr(),
                     ),
                     ButtonSegment(
-                      value: true,
+                      value: ScannerViewMode.radar,
                       icon: const Icon(Icons.radar_rounded, size: 18),
                       tooltip: 'scan_view_radar'.tr(),
                     ),
+                    ButtonSegment(
+                      value: ScannerViewMode.nodes,
+                      icon: Badge.count(
+                        count: remoteDeviceCount,
+                        isLabelVisible: remoteDeviceCount > 0,
+                        child: const Icon(Icons.sensors_rounded, size: 18),
+                      ),
+                      tooltip: 'scan_view_nodes'.tr(),
+                    ),
                   ],
-                  selected: {isRadarMap},
-                  onSelectionChanged: (s) => onRadarMapChanged(s.first),
+                  selected: {viewMode},
+                  onSelectionChanged: (s) => onViewModeChanged(s.first),
                 ),
               ],
             ),

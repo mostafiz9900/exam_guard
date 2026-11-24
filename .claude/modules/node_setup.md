@@ -22,3 +22,5 @@ Screenshots: `NODE_SHOTS=<dir> flutter test test/features/node_setup/node_setup_
 ## Changelog
 - 2026-11-01 created (Bluetooth setup, sensor nodes screen, dashboard tile, fake node tool)
 - 2026-11-23 fixed BLE discovery permission gating and surfaced Android Location scan blockers
+- 2026-11-24 auto-fill host phone IP (`suggestedHub`) during node setup so shared Wi-Fi nodes reach the host phone instead of the router gateway
+- 2026-11-24 add Sensor nodes tab (`ScannerViewMode.nodes` + `ScannerNodesPanel`) next to List / Radar map in Wireless Scanner with live badge count, filter support, and quick Open Hall Map button

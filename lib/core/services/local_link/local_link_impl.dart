@@ -5,8 +5,9 @@ import 'dart:io';
 import 'package:exam_guard/core/services/local_link/i_local_link.dart';
 import 'package:exam_guard/core/services/logger/app_logger.dart';
 
-/// Dead connections are noticed within about two ping intervals.
-const Duration _pingInterval = Duration(seconds: 5);
+/// Dead connections are noticed within about two ping intervals (~20 s),
+/// leaving plenty of margin for an ESP32 node's ~2 s async Wi-Fi scan.
+const Duration _pingInterval = Duration(seconds: 10);
 
 /// A peer that never says hello is dropped.
 const Duration _helloTimeout = Duration(seconds: 10);

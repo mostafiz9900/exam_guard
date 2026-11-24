@@ -20,6 +20,7 @@ class GeigerBuzzerService {
     _isEnabled = enabled;
     if (!_isEnabled) {
       stopBuzzer();
+      stopAlert();
     }
   }
 

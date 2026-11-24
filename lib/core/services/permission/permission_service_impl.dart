@@ -49,6 +49,8 @@ class PermissionServiceImpl implements IPermissionService {
       return await _system.invokeMethod<bool>('openLocationSettings') ?? false;
     } on PlatformException {
       return openAppSettings();
+    } on MissingPluginException {
+      return openAppSettings();
     }
   }
 }

@@ -62,11 +62,17 @@ class SessionSetupScreen extends HookConsumerWidget {
       [animController],
     );
     useEffect(() => fadeAnimation.dispose, [fadeAnimation]);
-    final slideAnimation = useMemoized(
-      () => Tween(begin: const Offset(0, 0.06), end: Offset.zero).animate(
-        CurvedAnimation(parent: animController, curve: Curves.easeOutCubic),
-      ),
+    final slideCurve = useMemoized(
+      () => CurvedAnimation(parent: animController, curve: Curves.easeOutCubic),
       [animController],
+    );
+    useEffect(() => slideCurve.dispose, [slideCurve]);
+    final slideAnimation = useMemoized(
+      () => Tween(
+        begin: const Offset(0, 0.06),
+        end: Offset.zero,
+      ).animate(slideCurve),
+      [slideCurve],
     );
 
     // Slow radar sweep in the header illustration (off with reduced

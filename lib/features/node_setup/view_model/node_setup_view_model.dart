@@ -63,6 +63,7 @@ class NodeSetupState {
     this.networks = const [],
     this.isRescanning = false,
     this.suggestedSsid,
+    this.suggestedHub,
     this.progress = const [],
     this.failure,
     this.failedSsid,
@@ -93,6 +94,10 @@ class NodeSetupState {
 
   /// Hotspot to preselect: the one used last time, if the node sees it.
   final String? suggestedSsid;
+
+  /// Host phone IP to prefill so nodes on a shared Wi-Fi router reach this
+  /// phone instead of the router gateway.
+  final String? suggestedHub;
 
   /// Statuses the node reported for the current attempt, in order.
   final List<NodeSetupStatus> progress;
@@ -128,6 +133,7 @@ class NodeSetupState {
     List<NodeNetwork>? networks,
     bool? isRescanning,
     String? Function()? suggestedSsid,
+    String? Function()? suggestedHub,
     List<NodeSetupStatus>? progress,
     NodeSetupStatus? Function()? failure,
     String? Function()? failedSsid,
@@ -150,6 +156,7 @@ class NodeSetupState {
     networks: networks ?? this.networks,
     isRescanning: isRescanning ?? this.isRescanning,
     suggestedSsid: suggestedSsid != null ? suggestedSsid() : this.suggestedSsid,
+    suggestedHub: suggestedHub != null ? suggestedHub() : this.suggestedHub,
     progress: progress ?? this.progress,
     failure: failure != null ? failure() : this.failure,
     failedSsid: failedSsid != null ? failedSsid() : this.failedSsid,
@@ -269,6 +276,14 @@ class NodeSetupViewModel extends Notifier<NodeSetupState> {
         unawaited(link.close());
         return;
       }
+      final hallHost = ref.read(hallViewModelProvider).invite?.host;
+      final localIp = hallHost != null && hallHost.isNotEmpty
+          ? hallHost
+          : await _repo.localHostIp();
+      if (!ref.mounted) {
+        unawaited(link.close());
+        return;
+      }
       _link = link;
       final last = state.draft?.ssid ?? _repo.lastSsid;
       final saved = link.info.savedSsid;
@@ -283,6 +298,8 @@ class NodeSetupViewModel extends Notifier<NodeSetupState> {
             : saved != null && seen.contains(saved)
             ? saved
             : null,
+        suggestedHub: () =>
+            localIp != null && localIp.trim().isNotEmpty ? localIp.trim() : null,
       );
       unawaited(link.done.then((_) => _onLinkLost(link)));
     } catch (e, st) {

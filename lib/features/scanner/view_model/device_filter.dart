@@ -8,6 +8,8 @@ const int nearMeRssi = -62;
 /// filters don't flicker.
 enum DeviceFilter {
   all,
+  classicBt,
+  bluetoothOnOnly,
 
   /// Smoothed signal ≥ [nearMeRssi]: roughly within 2 m of the phone.
   nearMe,
@@ -22,6 +24,8 @@ enum DeviceFilter {
   /// Translation key of the filter chip label.
   String get labelKey => switch (this) {
     DeviceFilter.all => 'scan_filter_all',
+    DeviceFilter.classicBt => 'scan_filter_classic_bt',
+    DeviceFilter.bluetoothOnOnly => 'scan_filter_bt_on_only',
     DeviceFilter.nearMe => 'scan_filter_near_me',
     DeviceFilter.connected => 'scan_filter_connected',
     DeviceFilter.strongSignal => 'scan_filter_strong',
@@ -33,31 +37,52 @@ enum DeviceFilter {
   };
 
   bool matches(ScannedDeviceModel device) {
-    final name = device.name.toLowerCase();
+    final name = '${device.name} ${device.fullGattName ?? ''}'.toLowerCase();
     bool nameHas(List<String> words) => words.any(name.contains);
     return switch (this) {
-      DeviceFilter.all => true,
+      DeviceFilter.all => device.transport != DeviceTransport.classic,
+      DeviceFilter.classicBt => device.transport == DeviceTransport.classic,
+      DeviceFilter.bluetoothOnOnly =>
+        (device.isBle || device.transport == DeviceTransport.classic) &&
+            !device.isConnected,
       DeviceFilter.nearMe => device.rssi >= nearMeRssi,
       DeviceFilter.connected => device.isConnected,
       DeviceFilter.strongSignal => device.rssi > -65,
       DeviceFilter.audioDevices =>
         device.deviceType.contains('Audio') ||
             device.deviceType == ScannedDeviceModel.appleHiddenType ||
-            nameHas(const ['headset', 'airpod', 'buds', 'tws']),
+            nameHas(const [
+              'headset',
+              'headphone',
+              'airpod',
+              'beats',
+              'buds',
+              'earbud',
+              'earphone',
+              'tws',
+            ]),
       DeviceFilter.wifiHotspots =>
         device.deviceType.contains('Hotspot') ||
-            nameHas(const ['hotspot', 'tether', 'direct-']),
+            nameHas(const ['hotspot', 'tether', 'direct-', 'androidap']),
       DeviceFilter.wearables =>
         device.deviceType.contains('Wearable') ||
-            nameHas(const ['watch', 'band']),
+            nameHas(const ['watch', 'band', 'fitbit', 'garmin', 'amazfit']),
       DeviceFilter.covertEsp =>
         device.deviceType.contains('ESP32') ||
             device.manufacturer.contains('Espressif') ||
-            name.contains('esp32'),
+            nameHas(const ['esp32', 'esp8266', 'arduino', 'hc-05']),
       DeviceFilter.smartphones =>
         device.deviceType.contains('Smartphone') ||
             device.deviceType == ScannedDeviceModel.appleHiddenType ||
-            nameHas(const ['iphone', 'galaxy', 'pixel', 'phone']),
+            nameHas(const [
+              'iphone',
+              'galaxy',
+              'pixel',
+              'redmi',
+              'realme',
+              'oneplus',
+              'phone',
+            ]),
     };
   }
 }

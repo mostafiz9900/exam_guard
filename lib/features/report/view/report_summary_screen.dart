@@ -118,7 +118,7 @@ class ReportSummaryScreen extends ConsumerWidget {
             builder: (buttonContext) => IconButton(
               icon: const Icon(Icons.share_rounded),
               tooltip: 'report_export_tooltip'.tr(),
-              onPressed: session == null
+              onPressed: session == null || reportState.isExporting
                   ? null
                   : () => ref
                         .read(reportViewModelProvider.notifier)
@@ -420,7 +420,7 @@ class ReportSummaryScreen extends ConsumerWidget {
                     ),
                   ),
                   SizedBox(height: AppDimens.spacingMedium),
-                  if (session?.endTime == null)
+                  if (session != null && session.endTime == null)
                     OutlinedButton.icon(
                       onPressed: () => context.pushTo(AppRoute.actionNew),
                       icon: const Icon(Icons.add_rounded),

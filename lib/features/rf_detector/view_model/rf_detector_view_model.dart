@@ -324,7 +324,10 @@ class RfDetectorViewModel extends Notifier<RfDetectorState> {
     }
     _problemSub?.cancel();
     _problemSub = null;
-    _buzzer.stopBuzzer();
+    if (_isBeeping) {
+      _buzzer.stopBuzzer();
+      _isBeeping = false;
+    }
     state = state.copyWith(
       isScanning: false,
       isStarting: false,
@@ -404,14 +407,20 @@ class RfDetectorViewModel extends Notifier<RfDetectorState> {
   void toggleBuzzer() {
     final next = !state.isBuzzerEnabled;
     state = state.copyWith(isBuzzerEnabled: next);
-    if (!next) _buzzer.stopBuzzer();
+    if (!next && _isBeeping) {
+      _buzzer.stopBuzzer();
+      _isBeeping = false;
+    }
   }
 
   /// Silences the buzzer while another screen is on top (e.g. the incident
   /// form). The next tick resumes it when [suspended] is false.
   void setAlertsSuspended(bool suspended) {
     _alertsSuspended = suspended;
-    if (suspended) _buzzer.stopBuzzer();
+    if (suspended && _isBeeping) {
+      _buzzer.stopBuzzer();
+      _isBeeping = false;
+    }
   }
 
   void resetPeak() {
@@ -453,7 +462,10 @@ class RfDetectorViewModel extends Notifier<RfDetectorState> {
         _logger.warning('RF scan could not stop', e, st);
       });
     }
-    _buzzer.stopBuzzer();
+    if (_isBeeping) {
+      _buzzer.stopBuzzer();
+      _isBeeping = false;
+    }
   }
 }
 

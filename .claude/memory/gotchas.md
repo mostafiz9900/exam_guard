@@ -220,9 +220,9 @@
 - **Discovered**: 2026-10-27
 
 #### node_setup — ESP32 only joins 2.4 GHz; setup Wi-Fi details
-- **What Happens**: iPhone hotspot defaults to 5 GHz on newer models → the node reports `no_network`. A node's setup closes after 5 min (kept open while the app is connected).
-- **How to Avoid**: The wizard and README tell users to turn on "Maximize Compatibility". The node checks the host port after joining: `no_host` is NOT a failure (hall simply not hosted yet). The hotspot password lives only in the view model draft (for retry / next node), never in storage; only the SSID is remembered (`node_setup_last_ssid`). Hall members are keyed by the node's hello id (`N-` + last 3 MAC bytes), which the wizard uses to see the node go live.
-- **Discovered**: 2026-11-01
+- **What Happens**: iPhone hotspot defaults to 5 GHz on newer models → the node reports `no_network`. A node's setup closes after 5 min (kept open while the app is connected). Also on a shared Wi-Fi router (not a phone hotspot), leaving `hub` empty makes the ESP32 try `WiFi.gatewayIP()` (the router) on port 47800 (`errno: 104, Connection reset by peer`), so it never joins Sensor Nodes / Hall Map.
+- **How to Avoid**: The wizard and README tell users to turn on "Maximize Compatibility". `NodeSetupViewModel.select` pre-fills `suggestedHub` from `hall.invite?.host` or `ILocalAddressLookup.localIpv4()` so shared-Wi-Fi nodes reach the host phone automatically. The node checks the host port after joining: `no_host` is NOT a failure (hall simply not hosted yet). The hotspot password lives only in the view model draft (for retry / next node), never in storage; only the SSID is remembered (`node_setup_last_ssid`). Hall members are keyed by the node's hello id (`N-` + last 3 MAC bytes), which the wizard uses to see the node go live.
+- **Discovered**: 2026-11-01 (updated 2026-11-24)
 
 #### hall_map — Node device ids are MACs; iPhones can't follow them
 - **What Happens**: Nodes report real BLE MAC addresses; iOS exposes per-phone UUIDs instead, so the radar on an iPhone never matches a node-located device.

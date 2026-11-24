@@ -157,10 +157,15 @@ final hallMapProvider = Provider.autoDispose<HallMapData>((ref) {
   final session = ref.watch(sessionViewModelProvider);
   final hall = ref.watch(hallViewModelProvider);
   final placements = ref.watch(hallMapViewModelProvider);
-  // Never start a scan just for the map; use trust only if it is running.
-  final trusted = ref.read(scannerViewModelProvider.exists)
+  // Never start a scan just for the map; watch trust live if it is running,
+  // and always honour the running session's baseline/profile trusted ids.
+  final scannerTrusted = ref.watch(scannerViewModelProvider.exists)
       ? ref.watch(scannerViewModelProvider.select((s) => s.trustedIds))
       : const <String>{};
+  final trusted = {
+    ...?session?.trustedDeviceIds,
+    ...scannerTrusted,
+  };
   return buildHallMap(
     rows: session?.seatRows ?? 0,
     cols: session?.seatCols ?? 0,

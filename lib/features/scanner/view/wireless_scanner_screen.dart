@@ -8,6 +8,9 @@ import 'package:exam_guard/core/navigation/app_routes.dart';
 import 'package:exam_guard/core/theme/app_dimens.dart';
 import 'package:exam_guard/core/utils/size_extensions.dart';
 import 'package:exam_guard/core/widgets/app_settings_menu.dart';
+import 'package:exam_guard/features/hall/model/hall_models.dart';
+import 'package:exam_guard/features/hall/view_model/hall_view_model.dart';
+import 'package:exam_guard/features/session/view_model/session_view_model.dart';
 import 'package:exam_guard/features/scanner/model/scanned_device_model.dart';
 import 'package:exam_guard/features/scanner/view/widgets/device_details_sheet.dart';
 import 'package:exam_guard/features/scanner/view/widgets/device_shimmer_card.dart';
@@ -19,6 +22,7 @@ import 'package:exam_guard/features/scanner/view/widgets/professional_device_car
 import 'package:exam_guard/features/scanner/view/widgets/room_boundary_panel.dart';
 import 'package:exam_guard/features/scanner/view/widgets/scanner_empty_state.dart';
 import 'package:exam_guard/features/scanner/view/widgets/scanner_list_header.dart';
+import 'package:exam_guard/features/scanner/view/widgets/scanner_nodes_panel.dart';
 import 'package:exam_guard/features/scanner/view/widgets/scanner_status_card.dart';
 import 'package:exam_guard/features/scanner/view/widgets/walk_selection_bar.dart';
 import 'package:exam_guard/features/scanner/view/widgets/wifi_problem_banner.dart';
@@ -39,9 +43,21 @@ class WirelessScannerScreen extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(scannerViewModelProvider);
     final notifier = ref.read(scannerViewModelProvider.notifier);
+    final hasHall = ref.watch(hallViewModelProvider.exists);
+    final hall = hasHall ? ref.watch(hallViewModelProvider) : null;
+    var examRunning = false;
+    if (ref.watch(sessionViewModelProvider.exists)) {
+      try {
+        examRunning = ref.watch(
+          sessionViewModelProvider.select((s) => s?.isActive ?? false),
+        );
+      } catch (_) {
+        // Session unavailable in isolated widget tests without storage.
+      }
+    }
 
     final filter = useState(DeviceFilter.all);
-    final isRadarMap = useState(false);
+    final viewMode = useState(ScannerViewMode.list);
     final scroll = useScrollController();
 
     // Auto-start scanning on screen mount.
@@ -102,11 +118,20 @@ class WirelessScannerScreen extends HookConsumerWidget {
     });
 
     final groups = state.visibleGroups(filter.value);
+    final remoteDevices = hall?.remoteDevices ?? const <RemoteDevice>[];
+    final visibleRemoteDevices = [
+      for (final r in remoteDevices)
+        if (filter.value.matches(r.device)) r,
+    ];
+    final liveNodes = [
+      for (final m in hall?.members ?? const <HallMember>[])
+        if (m.kind == HallMemberKind.node) m,
+    ];
     final newBelow = _useNewDevicesBelow(
       scroll,
       allIds: [for (final g in state.groups) g.id],
       visibleIds: {for (final g in groups) g.id},
-      enabled: !isRadarMap.value,
+      enabled: viewMode.value == ScannerViewMode.list,
     );
     final signalCount = groups.fold<int>(0, (n, g) => n + g.members.length);
     final emptyReason = state.emptyReason(filter.value);
@@ -148,8 +173,56 @@ class WirelessScannerScreen extends HookConsumerWidget {
       sliver: SliverToBoxAdapter(child: child),
     );
 
+    final filterNoteKey = switch (filter.value) {
+      DeviceFilter.classicBt => 'scan_classic_bt_banner',
+      DeviceFilter.bluetoothOnOnly => 'scan_bt_on_only_banner',
+      _ => null,
+    };
+    final includeRemoteInList =
+        filter.value == DeviceFilter.classicBt ||
+        filter.value == DeviceFilter.wifiHotspots;
+    final listRemoteDevices = includeRemoteInList
+        ? visibleRemoteDevices
+        : const <RemoteDevice>[];
+
+    final canHostFromScanner =
+        hasHall && examRunning && hall != null && !hall.isActive;
+    final startingHost = hall?.status == HallLinkStatus.starting;
+    final filterCounts = <DeviceFilter, int>{
+      for (final f in DeviceFilter.values)
+        f: viewMode.value == ScannerViewMode.nodes
+            ? remoteDevices.where((r) => f.matches(r.device)).length
+            : state.visibleGroups(f).length +
+                  ((f == DeviceFilter.classicBt ||
+                          f == DeviceFilter.wifiHotspots)
+                      ? remoteDevices.where((r) => f.matches(r.device)).length
+                      : 0),
+    };
+
     final List<Widget> content;
-    if (emptyReason == ScannerEmptyReason.waiting) {
+    if (viewMode.value == ScannerViewMode.nodes) {
+      content = [
+        padded(
+          ScannerNodesPanel(
+            liveNodes: liveNodes,
+            offlineCount: hall?.offlineNodes.length ?? 0,
+            devices: visibleRemoteDevices,
+            totalRemoteCount: remoteDevices.length,
+            onOpenHallMap: () => context.pushTo(AppRoute.hallMap),
+            onOpenNodes: () => context.pushTo(AppRoute.nodes),
+            onLogDevice: log,
+            onHostHall: canHostFromScanner
+                ? () => ref.read(hallViewModelProvider.notifier).host()
+                : null,
+            isStartingHost: startingHost,
+            onShowAll: filter.value == DeviceFilter.all
+                ? null
+                : () => filter.value = DeviceFilter.all,
+          ),
+        ),
+        SliverToBoxAdapter(child: SizedBox(height: gutter)),
+      ];
+    } else if (emptyReason == ScannerEmptyReason.waiting) {
       content = [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(gutter, 10.h, gutter, gutter),
@@ -160,8 +233,10 @@ class WirelessScannerScreen extends HookConsumerWidget {
           ),
         ),
       ];
-    } else if (emptyReason != null) {
+    } else if (emptyReason != null && listRemoteDevices.isEmpty) {
       content = [
+        if (filterNoteKey != null)
+          padded(_FilterInfoBanner(text: filterNoteKey.tr())),
         padded(
           ScannerEmptyState(
             reason: emptyReason,
@@ -180,8 +255,10 @@ class WirelessScannerScreen extends HookConsumerWidget {
           ),
         ),
       ];
-    } else if (isRadarMap.value) {
+    } else if (viewMode.value == ScannerViewMode.radar) {
       content = [
+        if (filterNoteKey != null)
+          padded(_FilterInfoBanner(text: filterNoteKey.tr())),
         padded(
           Card(
             margin: EdgeInsets.zero,
@@ -219,37 +296,54 @@ class WirelessScannerScreen extends HookConsumerWidget {
       ];
     } else {
       content = [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(gutter, 10.h, gutter, gutter),
-          sliver: SliverList.separated(
-            itemCount: groups.length,
-            separatorBuilder: (_, _) => SizedBox(height: 8.h),
-            itemBuilder: (context, index) {
-              final group = groups[index];
-              return ProfessionalDeviceCard(
-                key: ValueKey(group.id),
-                group: group,
-                band: state.bandOf(group.primary),
-                isTrusted: state.isGroupTrusted(group),
-                hasNewAlert: state.hasUnacknowledgedAlert(group),
-                isStale: state.isGroupStale(group),
-                isToggling: group.members.any(
-                  (m) => state.togglingIds.contains(m.id),
-                ),
-                secondsSinceSeen: state.secondsSinceSeen(group.primary),
-                isSelecting: state.isSelecting,
-                isSelected: state.isGroupSelected(group),
-                canSeatSweep: state.canSeatSweep(group.primary),
-                onSeatSweepTap: seatSweep,
-                onSelectTap: select,
-                onTrackTap: track,
-                onLogTap: log,
-                onInfoTap: inspect,
-                onDisconnectTap: (d) => notifier.disconnectDevice(d.id),
-              );
-            },
+        if (filterNoteKey != null)
+          padded(_FilterInfoBanner(text: filterNoteKey.tr())),
+        if (groups.isNotEmpty)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, 10.h, gutter, gutter),
+            sliver: SliverList.separated(
+              itemCount: groups.length,
+              separatorBuilder: (_, _) => SizedBox(height: 8.h),
+              itemBuilder: (context, index) {
+                final group = groups[index];
+                return ProfessionalDeviceCard(
+                  key: ValueKey(group.id),
+                  group: group,
+                  band: state.bandOf(group.primary),
+                  isTrusted: state.isGroupTrusted(group),
+                  hasNewAlert: state.hasUnacknowledgedAlert(group),
+                  isStale: state.isGroupStale(group),
+                  isToggling: group.members.any(
+                    (m) => state.togglingIds.contains(m.id),
+                  ),
+                  secondsSinceSeen: state.secondsSinceSeen(group.primary),
+                  isSelecting: state.isSelecting,
+                  isSelected: state.isGroupSelected(group),
+                  canSeatSweep: state.canSeatSweep(group.primary),
+                  onSeatSweepTap: seatSweep,
+                  onSelectTap: select,
+                  onTrackTap: track,
+                  onLogTap: log,
+                  onInfoTap: inspect,
+                  onDisconnectTap: (d) => notifier.disconnectDevice(d.id),
+                );
+              },
+            ),
           ),
-        ),
+        if (listRemoteDevices.isNotEmpty)
+          padded(
+            ScannerNodesPanel(
+              liveNodes: liveNodes,
+              offlineCount: hall?.offlineNodes.length ?? 0,
+              devices: listRemoteDevices,
+              totalRemoteCount: listRemoteDevices.length,
+              onOpenHallMap: () => context.pushTo(AppRoute.hallMap),
+              onOpenNodes: () => context.pushTo(AppRoute.nodes),
+              onLogDevice: log,
+            ),
+          ),
+        if (listRemoteDevices.isNotEmpty)
+          SliverToBoxAdapter(child: SizedBox(height: gutter)),
       ];
     }
 
@@ -336,11 +430,24 @@ class WirelessScannerScreen extends HookConsumerWidget {
                       child: ScannerListHeader(
                         filter: filter.value,
                         onFilterChanged: (f) => filter.value = f,
-                        deviceCount: groups.length,
-                        signalCount: signalCount,
-                        transportCounts: ScannerState.countByTransport(groups),
-                        isRadarMap: isRadarMap.value,
-                        onRadarMapChanged: (v) => isRadarMap.value = v,
+                        deviceCount: viewMode.value == ScannerViewMode.nodes
+                            ? visibleRemoteDevices.length
+                            : groups.length + listRemoteDevices.length,
+                        signalCount: viewMode.value == ScannerViewMode.nodes
+                            ? visibleRemoteDevices.length
+                            : signalCount + listRemoteDevices.length,
+                        transportCounts: viewMode.value == ScannerViewMode.nodes
+                            ? {
+                                for (final t in DeviceTransport.values)
+                                  t: visibleRemoteDevices
+                                      .where((r) => r.device.transport == t)
+                                      .length,
+                              }
+                            : ScannerState.countByTransport(groups),
+                        filterCounts: filterCounts,
+                        viewMode: viewMode.value,
+                        onViewModeChanged: (v) => viewMode.value = v,
+                        remoteDeviceCount: remoteDevices.length,
                         sortMode: state.sortMode,
                         onSortModeChanged: notifier.setSortMode,
                       ),
@@ -364,7 +471,7 @@ class WirelessScannerScreen extends HookConsumerWidget {
                   ],
                 ),
               ),
-              if (newBelow.value > 0 && !isRadarMap.value)
+              if (newBelow.value > 0 && viewMode.value == ScannerViewMode.list)
                 Positioned(
                   bottom: 12.h,
                   left: 0,
@@ -387,6 +494,39 @@ class WirelessScannerScreen extends HookConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _FilterInfoBanner extends StatelessWidget {
+  const _FilterInfoBanner({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: EdgeInsets.all(AppDimens.spacingSmall),
+      decoration: BoxDecoration(
+        color: colors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppDimens.radiusMedium),
+        border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.bluetooth_rounded, size: 18.w, color: colors.primary),
+          SizedBox(width: AppDimens.spacingSmall),
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: colors.onSurfaceVariant, height: 1.35),
+            ),
+          ),
+        ],
       ),
     );
   }

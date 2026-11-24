@@ -858,6 +858,9 @@ void main() {
         tester.widget<PrimaryButton>(find.byType(PrimaryButton)).onPressed,
         isNull,
       );
+      await _scrollTo(tester, find.text('Start New Exam Session'));
+      expect(find.text('Start New Exam Session'), findsOneWidget);
+      expect(find.text('Create New Incident Entry'), findsNothing);
       expect(h.share.calls, isEmpty);
       expect(tester.takeException(), isNull);
     });

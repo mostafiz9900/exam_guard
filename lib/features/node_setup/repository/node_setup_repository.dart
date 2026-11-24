@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:exam_guard/core/services/bluetooth/i_ble_gatt.dart';
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/local_link/i_local_link.dart';
 import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
 import 'package:exam_guard/features/node_setup/model/node_setup_protocol.dart';
@@ -94,12 +95,19 @@ class NodeSetupLink {
 
 /// Finds Pahara nodes in setup mode and talks to them over Bluetooth.
 class NodeSetupRepository {
-  NodeSetupRepository(this._ble, this._gatt, this._storage, this._permissions);
+  NodeSetupRepository(
+    this._ble,
+    this._gatt,
+    this._storage,
+    this._permissions,
+    this._address,
+  );
 
   final IBluetoothService _ble;
   final IBleGatt _gatt;
   final ILocalStorage _storage;
   final IPermissionService _permissions;
+  final ILocalAddressLookup _address;
 
   static const String _scanOwner = 'node_setup';
   static const String _ssidKey = 'node_setup_last_ssid';
@@ -186,6 +194,16 @@ class NodeSetupRepository {
     }
   }
 
+  /// This phone's local IPv4 address (hotspot first, then Wi-Fi), so nodes on
+  /// a shared router connect to this phone instead of the router gateway.
+  Future<String?> localHostIp() async {
+    try {
+      return await _address.localIpv4();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The hotspot used last time, so the next node is one tap. The password
   /// is never stored.
   String? get lastSsid => _storage.read<String>(_ssidKey);
@@ -205,5 +223,6 @@ final nodeSetupRepositoryProvider = Provider<NodeSetupRepository>(
     ref.watch(bleGattProvider),
     ref.watch(localStorageProvider),
     ref.watch(permissionServiceProvider),
+    ref.watch(localAddressLookupProvider),
   ),
 );

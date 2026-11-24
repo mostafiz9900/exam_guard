@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:exam_guard/core/services/bluetooth/i_ble_gatt.dart';
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/local_link/i_local_link.dart';
 import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
 import 'package:exam_guard/features/hall/model/hall_models.dart';
@@ -80,6 +81,15 @@ class FakeBle implements IBluetoothService {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
+}
+
+class FakeAddressLookup implements ILocalAddressLookup {
+  FakeAddressLookup([this.ip]);
+
+  String? ip;
+
+  @override
+  Future<String?> localIpv4() async => ip;
 }
 
 class FakePermissions implements IPermissionService {

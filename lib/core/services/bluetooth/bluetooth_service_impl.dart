@@ -64,7 +64,15 @@ class BluetoothServiceImpl implements IBluetoothService {
   void _setProblem(BleScanError? problem) {
     if (problem == _problem) return;
     _problem = problem;
-    _problems.add(problem);
+    if (!_problems.isClosed) _problems.add(problem);
+  }
+
+  void _emitRecord(BleScanRecord record) {
+    if (!_records.isClosed) _records.add(record);
+  }
+
+  void _emitRecordError(Object e, StackTrace st) {
+    if (!_records.isClosed) _records.addError(e, st);
   }
 
   Future<bool> _isLocationOff() async {
@@ -117,12 +125,12 @@ class BluetoothServiceImpl implements IBluetoothService {
           // iOS reports 127 when the level is unavailable; a real BLE RSSI
           // is always negative. Such a packet would read as "closest".
           if (r.rssi >= 0) continue;
-          _records.add(_mapResult(r));
+          _emitRecord(_mapResult(r));
         }
       },
       onError: (Object e, StackTrace st) {
         _logger.warning('BLE scan stream error', e, st);
-        _records.addError(_scanError(e), st);
+        _emitRecordError(_scanError(e), st);
       },
     );
 
@@ -130,7 +138,7 @@ class BluetoothServiceImpl implements IBluetoothService {
     _adapterSub ??= FlutterBluePlus.adapterState.listen((s) {
       if (s == BluetoothAdapterState.on) {
         _serial(_sync).catchError((Object e, StackTrace st) {
-          _records.addError(e, st);
+          _emitRecordError(e, st);
         });
       }
     });
@@ -141,15 +149,17 @@ class BluetoothServiceImpl implements IBluetoothService {
         await _stopRadio();
         await _startRadio();
       }).catchError((Object e, StackTrace st) {
-        _records.addError(e, st);
+        _emitRecordError(e, st);
       });
     });
 
-    _locationTimer ??= Timer.periodic(_locationPollInterval, (_) {
-      _serial(_sync).catchError((Object e, StackTrace st) {
-        _records.addError(e, st);
+    if (Platform.isAndroid) {
+      _locationTimer ??= Timer.periodic(_locationPollInterval, (_) {
+        _serial(_sync).catchError((Object e, StackTrace st) {
+          _emitRecordError(e, st);
+        });
       });
-    });
+    }
 
     if (await _isLocationOff()) {
       _setProblem(BleScanError.locationOff);

@@ -404,8 +404,10 @@ ConfigCallbacks gConfigCallbacks;
 void startSetupBluetooth() {
   const String name = "Pahara-Setup-" + gSuffix;
   if (NimBLEDevice::isInitialized()) {
-    NimBLEDevice::getScan()->stop();
-    NimBLEDevice::stopAdvertising();
+    NimBLEScan* scan = NimBLEDevice::getScan();
+    scan->setScanCallbacks(nullptr);
+    scan->stop();
+    NimBLEDevice::getAdvertising()->reset();
   } else {
     NimBLEDevice::init(name.c_str());
   }
@@ -425,7 +427,6 @@ void startSetupBluetooth() {
   gStatusChar->setValue("{\"s\":\"ready\"}");
   gNetworksChar->setValue("[]");
   publishInfo();
-  svc->start();
 
   // The 128-bit service id fills the advertisement; the name goes in the
   // scan response.
@@ -492,8 +493,10 @@ bool tryWifi(const Settings& next) {
 [[noreturn]] void runSetup() {
   Serial.println("[setup] open for 5 minutes (Bluetooth + Wi-Fi page)");
   gLed = LedMode::setup;
-  WiFi.mode(WIFI_AP_STA);
   WiFi.setAutoReconnect(false);
+  WiFi.disconnect(false, false);
+  delay(100);
+  WiFi.mode(WIFI_AP_STA);
   startSetupBluetooth();
   scanNetworksForSetup();
 
@@ -699,8 +702,20 @@ void connectHub() {
   gSocket.begin(host, HUB_PORT, "/");
   gSocket.onEvent(onSocketEvent);
   gSocket.setReconnectInterval(3000);
-  // The hub pings every 5 s too; this catches a hub that vanished.
-  gSocket.enableHeartbeat(5000, 3000, 2);
+  // Tolerate the ~2 s async Wi-Fi scan without dropping a healthy link.
+  gSocket.enableHeartbeat(10000, 5000, 3);
+}
+
+bool gSavedWifi = false;
+
+void startWifiJoin() {
+  if (!gSettings.ssid.isEmpty()) {
+    WiFi.begin(gSettings.ssid.c_str(), gSettings.pass.c_str());
+  } else if (gSavedWifi) {
+    WiFi.begin();  // credentials saved by the setup page
+  } else {
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  }
 }
 
 }  // namespace
@@ -726,21 +741,15 @@ void setup() {
   WiFi.setAutoReconnect(true);
   WiFiManager probe;
   const bool appWifi = !gSettings.ssid.isEmpty();
-  const bool savedWifi = probe.getWiFiIsSaved();
+  gSavedWifi = probe.getWiFiIsSaved();
   if (gSettings.key.isEmpty() ||
-      (!appWifi && !savedWifi && strlen(WIFI_SSID) == 0)) {
+      (!appWifi && !gSavedWifi && strlen(WIFI_SSID) == 0)) {
     Serial.println("[setup] no settings yet");
     runSetup();
   }
   if (bootHeld(kSetupHoldMs)) runSetup();
 
-  if (appWifi) {
-    WiFi.begin(gSettings.ssid.c_str(), gSettings.pass.c_str());
-  } else if (savedWifi) {
-    WiFi.begin();  // credentials saved by the setup page
-  } else {
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  }
+  startWifiJoin();
   Serial.println("[wifi] joining...");
 
   startBle();
@@ -749,7 +758,7 @@ void setup() {
 void loop() {
   static uint32_t bootPressedAt = 0;
   static bool wasConnected = false;
-  static uint32_t wifiLostAt = 0;
+  static uint32_t wifiLostAt = 1;  // non-zero so boot-time failures also rejoin
   const uint32_t now = millis();
 
   // BOOT held 3 s at any time → setup page.
@@ -771,15 +780,16 @@ void loop() {
       connectHub();        // the gateway is only known now
     } else {
       Serial.println("[wifi] lost, retrying");
-      wifiLostAt = now;
+      wifiLostAt = now == 0 ? 1 : now;
       gWelcomed = false;
     }
   }
   if (!connected && wifiLostAt != 0 && now - wifiLostAt >= kWifiRejoinMs) {
     Serial.println("[wifi] still offline, re-joining");
-    WiFi.disconnect();
-    WiFi.begin();
-    wifiLostAt = now;
+    WiFi.disconnect(false, false);
+    delay(100);
+    startWifiJoin();
+    wifiLostAt = now == 0 ? 1 : now;
   }
 
   if (gRejectedUntil != 0 && now >= gRejectedUntil) {
@@ -794,7 +804,9 @@ void loop() {
   }
 
   pollWifiScan();
-  if (gWelcomed && now - gLastSend >= kSendEveryMs) {
+  // Avoid pushing large frames while the radio is off-channel scanning Wi-Fi.
+  if (gWelcomed && WiFi.scanComplete() != WIFI_SCAN_RUNNING &&
+      now - gLastSend >= kSendEveryMs) {
     gLastSend = now;
     sendSightings();
   }

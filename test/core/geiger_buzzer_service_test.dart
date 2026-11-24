@@ -25,4 +25,26 @@ void main() {
 
     expect(clicks, greaterThanOrEqualTo(5));
   });
+
+  testWidgets('toggleAudio(false) also stops an active alert burst', (
+    tester,
+  ) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => null,
+    );
+    final buzzer = GeigerBuzzerService.instance;
+    addTearDown(() {
+      buzzer.toggleAudio(true);
+      buzzer.stopBuzzer();
+      buzzer.stopAlert();
+    });
+
+    buzzer.toggleAudio(true);
+    buzzer.playAlert(clicks: 4, gap: const Duration(milliseconds: 100));
+    expect(buzzer.isAlertPlaying, isTrue);
+
+    buzzer.toggleAudio(false);
+    expect(buzzer.isAlertPlaying, isFalse);
+  });
 }

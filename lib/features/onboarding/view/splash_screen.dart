@@ -52,7 +52,11 @@ class SplashScreen extends HookConsumerWidget {
     }, const []);
 
     final size = math.min(170.w, 220.0);
-    final fade = CurvedAnimation(parent: intro, curve: Curves.easeOut);
+    final fade = useMemoized(
+      () => CurvedAnimation(parent: intro, curve: Curves.easeOut),
+      [intro],
+    );
+    useEffect(() => fade.dispose, [fade]);
     return Scaffold(
       backgroundColor: BrandColors.navy,
       body: DecoratedBox(

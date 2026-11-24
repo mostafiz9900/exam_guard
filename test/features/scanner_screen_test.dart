@@ -15,9 +15,13 @@ import 'package:exam_guard/core/services/classic_bluetooth/i_classic_bluetooth_s
 import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/theme/app_theme.dart';
 import 'package:exam_guard/core/utils/size_extensions.dart';
+import 'package:exam_guard/features/hall/model/hall_models.dart';
+import 'package:exam_guard/features/hall/view_model/hall_view_model.dart';
+import 'package:exam_guard/features/scanner/model/scanned_device_model.dart';
 import 'package:exam_guard/features/scanner/view/widgets/location_off_banner.dart';
 import 'package:exam_guard/features/scanner/view/widgets/professional_device_card.dart';
 import 'package:exam_guard/features/scanner/view/widgets/scanner_empty_state.dart';
+import 'package:exam_guard/features/scanner/view/widgets/scanner_nodes_panel.dart';
 import 'package:exam_guard/features/scanner/view/widgets/walk_selection_bar.dart';
 import 'package:exam_guard/features/scanner/view/wireless_scanner_screen.dart';
 import 'package:exam_guard/features/scanner/view_model/scanner_view_model.dart';
@@ -163,19 +167,30 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+class _FakeHall extends HallViewModel {
+  _FakeHall(this.initial);
+
+  final HallState initial;
+
+  @override
+  HallState build() => initial;
+}
+
 Future<void> _pumpScreen(
   WidgetTester tester,
   _FakeBluetooth bluetooth,
   _Permissions permissions, {
   ThemeMode themeMode = ThemeMode.light,
   IClassicBluetoothService? classic,
+  HallState? hall,
+  Size size = const Size(360, 800),
   bool expectScanning = true,
 }) async {
   _boundary = GlobalKey();
   // Cached asset futures belong to the previous test's zone and never
   // complete in this one.
   rootBundle.clear();
-  tester.view.physicalSize = const Size(360, 800);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -194,6 +209,8 @@ Future<void> _pumpScreen(
             permissionServiceProvider.overrideWithValue(permissions),
             if (classic != null)
               classicBluetoothServiceProvider.overrideWithValue(classic),
+            if (hall != null)
+              hallViewModelProvider.overrideWith(() => _FakeHall(hall)),
           ],
           child: Builder(
             builder: (context) => AppScreenSize(
@@ -226,6 +243,10 @@ Future<void> _pumpScreen(
   final container = ProviderScope.containerOf(
     tester.element(find.byType(WirelessScannerScreen)),
   );
+  if (hall != null) {
+    container.read(hallViewModelProvider);
+    await tester.pump();
+  }
   for (
     var i = 0;
     i < 20 &&
@@ -369,7 +390,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('classic devices show a badge and cannot be tracked on radar', (
+  testWidgets('classic devices stay in Classic BT tab (separate from All) and cannot be tracked on radar', (
     tester,
   ) async {
     final bluetooth = _FakeBluetooth();
@@ -389,8 +410,23 @@ void main() {
     bluetooth.records.add(_apple('AA:00:00:00:00:01', -80, name: 'iPhone'));
     await _settle(tester);
 
-    expect(find.byType(ProfessionalDeviceCard), findsNWidgets(2));
-    expect(find.text('scan_transport_classic'.tr()), findsOneWidget);
+    // Classic Bluetooth is kept out of "All targets".
+    expect(find.byType(ProfessionalDeviceCard), findsOneWidget);
+    expect(find.text('iPhone'), findsOneWidget);
+    expect(find.text('Nano Ear'), findsNothing);
+
+    // Switching to "Classic BT" shows Classic Bluetooth devices with their badge.
+    await tester.tap(find.text('scan_filter_classic_bt'.tr()));
+    await _settle(tester);
+    expect(find.byType(ProfessionalDeviceCard), findsOneWidget);
+    expect(find.text('Nano Ear'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ProfessionalDeviceCard),
+        matching: find.text('scan_transport_classic'.tr()),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('scan_high_suspicion'.tr()), findsOneWidget);
 
     final tracks = tester
@@ -401,10 +437,19 @@ void main() {
           ),
         )
         .toList();
-    expect(tracks, hasLength(2));
-    expect(tracks.where((b) => b.onPressed == null), hasLength(1));
+    expect(tracks, hasLength(1));
+    expect(tracks.single.onPressed, isNull);
     expect(find.byTooltip('scan_track_ble_only'.tr()), findsOneWidget);
     await _shot(tester, 'classic_light');
+
+    // "Bluetooth ON only" lists unconnected Bluetooth devices (BLE + Classic).
+    final btOnChip = find.text('scan_filter_bt_on_only'.tr());
+    await tester.ensureVisible(btOnChip);
+    await tester.pump();
+    await tester.tap(btOnChip);
+    await _settle(tester);
+    expect(find.byType(ProfessionalDeviceCard), findsNWidgets(2));
+    expect(find.text('scan_bt_on_only_banner'.tr()), findsOneWidget);
 
     await _unmount(tester);
   });
@@ -439,6 +484,85 @@ void main() {
     await tester.tap(find.byTooltip('scan_select_cancel'.tr()));
     await _settle(tester);
     expect(find.byType(WalkSelectionBar), findsNothing);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('Sensor nodes tab shows ESP32 detections and filters them', (
+    tester,
+  ) async {
+    final bluetooth = _FakeBluetooth();
+    final now = DateTime(2026, 11, 24, 16, 45);
+    final hallState = HallState(
+      selfId: 'P-ME',
+      nodeKey: 'K7M2Q9XW3D',
+      role: HallRole.host,
+      status: HallLinkStatus.hosting,
+      members: const [
+        HallMember(id: 'P-ME', name: 'Host', kind: HallMemberKind.phone),
+        HallMember(
+          id: 'N-70E0A0',
+          name: 'Pahara-Node-70E0A0',
+          kind: HallMemberKind.node,
+        ),
+      ],
+      remoteDevices: [
+        RemoteDevice(
+          sourceId: 'N-70E0A0',
+          sourceName: 'Pahara-Node-70E0A0',
+          receivedAt: now,
+          device: ScannedDeviceModel(
+            id: 'AA:BB:CC:DD:EE:01',
+            name: '',
+            manufacturer: 'Apple Inc.',
+            deviceType: 'Smart Earpiece / Audio',
+            rssi: -58,
+            lastSeen: now,
+            firstSeen: now,
+          ),
+        ),
+        RemoteDevice(
+          sourceId: 'N-70E0A0',
+          sourceName: 'Pahara-Node-70E0A0',
+          receivedAt: now,
+          device: ScannedDeviceModel(
+            id: 'wifi:11:22:33:44:55:66',
+            name: 'Student-Hotspot',
+            manufacturer: 'Wi-Fi',
+            deviceType: 'Wi-Fi Hotspot / Mobile AP',
+            rssi: -62,
+            lastSeen: now,
+            firstSeen: now,
+            transport: DeviceTransport.wifi,
+          ),
+        ),
+      ],
+    );
+    await _pumpScreen(
+      tester,
+      bluetooth,
+      _Permissions(),
+      hall: hallState,
+      size: const Size(320, 640),
+    );
+
+    await tester.tap(find.byTooltip('scan_view_nodes'.tr()));
+    await _settle(tester);
+
+    expect(find.byType(ScannerNodesPanel), findsOneWidget);
+    expect(find.text('Pahara-Node-70E0A0'), findsOneWidget);
+    expect(find.text('AirPods / Beats (EE:01)'), findsOneWidget);
+    expect(find.text('Student-Hotspot'), findsOneWidget);
+    expect(find.byKey(const Key('scanner_nodes_open_map')), findsOneWidget);
+
+    final audioChip = find.text('scan_filter_audio'.tr());
+    await tester.ensureVisible(audioChip);
+    await tester.pump();
+    await tester.tap(audioChip);
+    await _settle(tester);
+    expect(find.text('AirPods / Beats (EE:01)'), findsOneWidget);
+    expect(find.text('Student-Hotspot'), findsNothing);
+    expect(tester.takeException(), isNull);
 
     await _unmount(tester);
   });

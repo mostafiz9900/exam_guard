@@ -299,6 +299,7 @@ class SeatSweepViewModel extends Notifier<SeatSweepState> {
       (_) => checkHeard(),
     );
     await _sub?.cancel();
+    if (!ref.mounted || state.device?.id != device.id) return;
     _sub = _repository
         .watchAll()
         .where((s) => _targetIds.contains(s.deviceId))

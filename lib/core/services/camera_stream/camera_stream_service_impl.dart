@@ -68,6 +68,9 @@ class CameraStreamServiceImpl implements ICameraStreamService {
       } on CameraException catch (e, st) {
         _logger.warning('Listing cameras failed: ${e.code}', e, st);
         throw _map(e);
+      } on PlatformException catch (e, st) {
+        _logger.warning('Listing cameras failed: ${e.code}', e, st);
+        throw CameraStreamException(CameraStreamError.failed, e.code);
       }
       if (cameras.isEmpty) {
         throw const CameraStreamException(CameraStreamError.noCamera);
@@ -88,7 +91,15 @@ class CameraStreamServiceImpl implements ICameraStreamService {
       _controller = controller;
       try {
         await controller.initialize();
-        await controller.setFlashMode(FlashMode.off);
+        try {
+          await controller.setFlashMode(FlashMode.off);
+        } on CameraException catch (e) {
+          // Cameras without a flash unit (tablets, front-camera fallback)
+          // still stream frames fine without flash control.
+          _logger.debug('Initial flash off unsupported: ${e.code}');
+        } on PlatformException catch (e) {
+          _logger.debug('Initial flash off unsupported: ${e.code}');
+        }
         _clock
           ..reset()
           ..start();
@@ -221,15 +232,25 @@ class CameraStreamServiceImpl implements ICameraStreamService {
       if (controller.value.isStreamingImages) {
         await controller.stopImageStream();
       }
+    } on CameraException catch (e, st) {
+      _logger.warning('Stopping camera stream failed: ${e.code}', e, st);
+    } on PlatformException catch (e, st) {
+      _logger.warning('Stopping camera stream failed: ${e.code}', e, st);
+    }
+    try {
       if (controller.value.isInitialized) {
         await controller.setFlashMode(FlashMode.off);
       }
-    } on CameraException catch (e, st) {
-      _logger.warning('Stopping camera stream failed: ${e.code}', e, st);
+    } on CameraException catch (e) {
+      _logger.debug('Resetting flash mode failed: ${e.code}');
+    } on PlatformException catch (e) {
+      _logger.debug('Resetting flash mode failed: ${e.code}');
     }
     try {
       await controller.dispose();
     } on CameraException catch (e, st) {
+      _logger.warning('Disposing camera failed: ${e.code}', e, st);
+    } on PlatformException catch (e, st) {
       _logger.warning('Disposing camera failed: ${e.code}', e, st);
     }
   }

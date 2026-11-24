@@ -161,6 +161,29 @@ void main() {
       expect(read().tooFast, isTrue);
     });
 
+    test('steady 60 Hz slow turn is not falsely flagged as too fast', () async {
+      repo.face(0);
+      await tick();
+      vm().start('AA');
+      // ~20°/s at ~60 Hz (~0.33° every 16 ms): well below 70°/s.
+      var deg = 0.0;
+      for (var i = 0; i < 12; i++) {
+        deg += 0.33;
+        repo.face(deg);
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+      expect(read().tooFast, isFalse);
+    });
+
+    test('signal stream errors during a turn do not crash', () async {
+      repo.face(0);
+      await tick();
+      vm().start('AA');
+      repo.signal.addError(StateError('ble hiccup'));
+      await pumpEventQueue();
+      expect(read().phase, DirectionPhase.turning);
+    });
+
     test(
       'front of the hall is saved per room from the recent heading',
       () async {

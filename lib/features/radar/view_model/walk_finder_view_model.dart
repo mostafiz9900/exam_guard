@@ -159,6 +159,7 @@ class WalkFinderViewModel extends Notifier<WalkFinderState> {
 
     _refreshAliases();
     await _sub?.cancel();
+    if (!ref.mounted || !state.isRunning) return;
     _sub = _repository
         .watchAll()
         .where((s) => _targetOf.containsKey(s.deviceId))

@@ -5,8 +5,10 @@ import 'dart:convert';
 
 import 'package:exam_guard/core/services/bluetooth/i_ble_gatt.dart';
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/local_link/i_local_link.dart';
 import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
+import 'package:exam_guard/features/hall/model/hall_models.dart';
 import 'package:exam_guard/features/hall/view_model/hall_view_model.dart';
 import 'package:exam_guard/features/node_setup/model/node_setup_protocol.dart';
 import 'package:exam_guard/features/node_setup/view_model/node_setup_view_model.dart';
@@ -95,6 +97,8 @@ void main() {
     late FakeNodeLink node;
     late FakeGatt gatt;
     late FakePermissions permissions;
+    late FakeAddressLookup address;
+    late FakeHall hall;
     late FakeStorage storage;
     late ProviderContainer c;
 
@@ -112,14 +116,17 @@ void main() {
       node = FakeNodeLink();
       gatt = FakeGatt(node);
       permissions = FakePermissions();
+      address = FakeAddressLookup();
+      hall = FakeHall();
       storage = FakeStorage();
       c = ProviderContainer(
         overrides: [
           bluetoothServiceProvider.overrideWithValue(ble),
           permissionServiceProvider.overrideWithValue(permissions),
           bleGattProvider.overrideWithValue(gatt),
+          localAddressLookupProvider.overrideWithValue(address),
           localStorageProvider.overrideWithValue(storage),
-          hallViewModelProvider.overrideWith(FakeHall.new),
+          hallViewModelProvider.overrideWith(() => hall),
         ],
       );
       addTearDown(c.dispose);
@@ -204,6 +211,32 @@ void main() {
         'Cafe',
       ]);
       expect(read().suggestedSsid, 'Staff-WiFi', reason: 'used last time');
+      expect(read().suggestedHub, isNull);
+    });
+
+    test('suggests host phone IP from hosted invite or local Wi-Fi', () async {
+      address.ip = '192.168.0.56';
+      await findAndPick();
+      expect(read().suggestedHub, '192.168.0.56');
+
+      hall.set(
+        const HallState(
+          selfId: 'P-ME',
+          nodeKey: 'K7M2Q9XW3D',
+          role: HallRole.host,
+          status: HallLinkStatus.hosting,
+          invite: HallInvite(
+            host: '192.168.0.77',
+            port: 47800,
+            token: 'TOK',
+            room: '101',
+          ),
+        ),
+      );
+      vm().addAnother();
+      gatt.node = node = FakeNodeLink(id: 'N-D4E5F6');
+      await findAndPick();
+      expect(read().suggestedHub, '192.168.0.77');
     });
 
     test('a failed connection goes back to searching with a reason', () async {

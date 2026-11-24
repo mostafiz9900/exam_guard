@@ -135,6 +135,32 @@ void main() {
       },
     );
 
+    test(
+      'an uncalibrated sample after timeout clears unavailable and asks for calibration',
+      () async {
+        await Future<void>.delayed(const Duration(milliseconds: 2100));
+        expect(
+          container.read(magneticViewModelProvider).isSensorUnavailable,
+          isTrue,
+        );
+        sensor.controller.add(
+          MagnetometerReading(
+            x: 0,
+            y: 0,
+            z: 0,
+            timestamp: DateTime.now(),
+            isCalibrated: false,
+            accuracy: MagnetometerAccuracy.uncalibrated,
+          ),
+        );
+        await pumpEventQueue();
+        final state = container.read(magneticViewModelProvider);
+        expect(state.isSensorUnavailable, isFalse);
+        expect(state.needsCalibration, isTrue);
+        expect(state.isScanning, isTrue);
+      },
+    );
+
     test('a sensor stream error marks the sensor unavailable', () async {
       sensor.controller.addError(Exception('NO_SENSOR'));
       await pumpEventQueue();

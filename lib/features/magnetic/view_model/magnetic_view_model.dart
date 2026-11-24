@@ -325,11 +325,16 @@ class MagneticViewModel extends Notifier<MagneticState> {
     if (!ref.mounted) return;
     _noSensorTimer?.cancel();
 
-    // iOS before its first compass calibration: no usable field yet.
+    // iOS before its first compass calibration: no usable field yet,
+    // though receiving this sample proves the hardware sensor is present.
     if (!event.isCalibrated &&
         event.accuracy == MagnetometerAccuracy.uncalibrated) {
-      if (!state.needsCalibration) {
-        state = state.copyWith(needsCalibration: true);
+      if (!state.needsCalibration || state.isSensorUnavailable) {
+        state = state.copyWith(
+          needsCalibration: true,
+          isScanning: true,
+          errorKey: () => null,
+        );
       }
       return;
     }

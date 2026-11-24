@@ -507,7 +507,9 @@ class _WifiStep extends HookConsumerWidget {
     );
     final passCtl = useTextEditingController(text: draft?.password ?? '');
     final nameCtl = useTextEditingController(text: draft?.name ?? '');
-    final hubCtl = useTextEditingController(text: draft?.hub ?? '');
+    final hubCtl = useTextEditingController(
+      text: draft != null ? draft.hub : (state.suggestedHub ?? ''),
+    );
     final obscure = useState(true);
 
     final ssid = manual.value ? ssidCtl.text : (selected.value ?? '');

@@ -166,6 +166,7 @@ class _LivePreview extends StatelessWidget {
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
+        if (w <= 0 || h <= 0) return const SizedBox.shrink();
         final double cw;
         final double ch;
         if (w / h > aspect) {

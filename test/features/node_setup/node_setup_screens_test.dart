@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:exam_guard/core/services/bluetooth/i_ble_gatt.dart';
 import 'package:exam_guard/core/services/bluetooth/i_bluetooth_service.dart';
+import 'package:exam_guard/core/services/local_link/i_local_link.dart';
 import 'package:exam_guard/core/services/permission/i_permission_service.dart';
 import 'package:exam_guard/core/services/storage/i_local_storage.dart';
 import 'package:exam_guard/core/theme/app_theme.dart';
@@ -53,11 +54,12 @@ final _withOffline = HallState(
 );
 
 class _Rig {
-  _Rig({HallState? hall, bool exam = true})
+  _Rig({HallState? hall, bool exam = true, String? localIp})
     : hall = FakeHall(
         hall ?? const HallState(selfId: 'P-ME', nodeKey: 'K7M2Q9XW3D'),
       ),
-      exam = exam;
+      exam = exam,
+      address = FakeAddressLookup(localIp);
 
   final FakeHall hall;
   final bool exam;
@@ -65,6 +67,7 @@ class _Rig {
   final node = FakeNodeLink();
   late final gatt = FakeGatt(node);
   final permissions = FakePermissions();
+  final FakeAddressLookup address;
   final storage = FakeStorage();
 }
 
@@ -96,6 +99,7 @@ Future<_Rig> _pump(
           bluetoothServiceProvider.overrideWithValue(r.ble),
           permissionServiceProvider.overrideWithValue(r.permissions),
           bleGattProvider.overrideWithValue(r.gatt),
+          localAddressLookupProvider.overrideWithValue(r.address),
           localStorageProvider.overrideWithValue(r.storage),
         ],
         child: Builder(
@@ -335,6 +339,24 @@ void main() {
       await _tap(tester, find.byKey(const Key('node_connect_button')));
       await _settle(tester);
       expect(r.node.configs.single['ssid'], 'Hidden-Net');
+    });
+
+    testWidgets('auto-fills host phone IP so shared Wi-Fi nodes connect', (
+      tester,
+    ) async {
+      final r = await _pump(
+        tester,
+        const NodeSetupScreen(),
+        rig: _Rig(localIp: '192.168.0.56'),
+      );
+      await _toWifi(tester, r);
+      await tester.enterText(
+        find.byKey(const Key('node_password_field')),
+        'hall12345',
+      );
+      await _tap(tester, find.byKey(const Key('node_connect_button')));
+      await _settle(tester);
+      expect(r.node.configs.single['hub'], '192.168.0.56');
     });
   });
 
