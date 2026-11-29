@@ -416,6 +416,10 @@ class ScannerViewModel extends Notifier<ScannerState> {
   /// appeared address is treated as the same device.
   static const Duration _rotationGap = Duration(seconds: 5);
 
+  /// Old and new address of one rotating device are heard at about the
+  /// same strength (dB).
+  static const int _rotationRssiWindow = 15;
+
   /// A new BLE device must be heard over at least this long before it
   /// raises an alert (one stray packet is not enough).
   static const Duration _bleConfirmSpan = Duration(seconds: 3);
@@ -1438,12 +1442,15 @@ class ScannerViewModel extends Notifier<ScannerState> {
   /// advertising are never merged. BLE only: classic and Wi-Fi addresses
   /// don't rotate.
   ScannedDeviceModel? _rotatedFrom(ScannedDeviceModel seen) {
-    if (!seen.isBle) return null;
+    if (!seen.mayRotate) return null;
     final now = _now();
     ScannedDeviceModel? match;
     for (final d in _live.values) {
-      if (!d.isBle || d.isConnected || d.isConnecting) continue;
+      if (!d.mayRotate || d.isConnected || d.isConnecting) continue;
       if (now.difference(d.lastSeen) < _rotationGap) continue;
+      // A rotation happens in place; a much weaker or stronger signal is
+      // another device of the same model elsewhere in the hall.
+      if ((seen.rssi - d.rssi).abs() > _rotationRssiWindow) continue;
       final sameIdentity = seen.hasName || d.hasName
           ? seen.name.trim() == d.name.trim()
           : seen.manufacturer == d.manufacturer &&

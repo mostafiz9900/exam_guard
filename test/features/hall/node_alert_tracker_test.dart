@@ -181,4 +181,69 @@ void main() {
     // N-1 knew it before the baseline, but N-2 meets it only now.
     expect(alerts.single.deviceId, 'A');
   });
+
+  group('phone Wi-Fi probes', () {
+    ScannedDeviceModel probe(String mac, int rssi) => ScannedDeviceModel(
+      id: '${ScannedDeviceModel.probeIdPrefix}$mac',
+      name: '',
+      manufacturer: ScannedDeviceModel.wifiManufacturer,
+      deviceType: ScannedDeviceModel.wifiProbeType,
+      rssi: rssi,
+      isConnectable: false,
+      lastSeen: _t0,
+      firstSeen: _t0,
+      transport: DeviceTransport.wifi,
+    );
+    Duration s(int seconds) => Duration(minutes: 2, seconds: seconds);
+
+    test('a close new probe alerts after two batches', () {
+      expect(feed([probe('P1', -55)], s(0), baselineAt: baseline), isEmpty);
+      final a = feed([probe('P1', -55)], s(2), baselineAt: baseline);
+      expect(a.single.deviceId, 'probe:P1');
+      expect(a.single.deviceType, ScannedDeviceModel.wifiProbeType);
+      expect(a.single.transport, DeviceTransport.wifi);
+    });
+
+    test('far probes and probes before the baseline do not alert', () {
+      feed([probe('OLD', -50)], Duration.zero);
+      for (final t in [0, 2, 4]) {
+        expect(
+          feed(
+            [probe('OLD', -50), probe('FAR', -72)],
+            s(t),
+            baselineAt: baseline,
+          ),
+          isEmpty,
+        );
+      }
+    });
+
+    test('new random addresses within the cooldown stay quiet', () {
+      feed([probe('R1', -55)], s(0), baselineAt: baseline);
+      expect(
+        feed([probe('R1', -55)], s(2), baselineAt: baseline),
+        hasLength(1),
+      );
+      // Same phone, next scan, new random address.
+      feed([probe('R2', -56)], s(10), baselineAt: baseline);
+      expect(feed([probe('R2', -56)], s(12), baselineAt: baseline), isEmpty);
+      // Other nodes have their own cooldown.
+      feed([probe('R3', -55)], s(14), baselineAt: baseline, node: 'N-2');
+      expect(
+        feed([probe('R3', -55)], s(16), baselineAt: baseline, node: 'N-2'),
+        hasLength(1),
+      );
+      // After the cooldown a new one alerts again.
+      final later = NodeAlertTracker.probeCooldown + s(20);
+      feed([probe('R4', -55)], later, baselineAt: baseline);
+      expect(
+        feed(
+          [probe('R4', -55)],
+          later + const Duration(seconds: 2),
+          baselineAt: baseline,
+        ),
+        hasLength(1),
+      );
+    });
+  });
 }

@@ -237,6 +237,59 @@ void main() {
     },
   );
 
+  test(
+    'BLE devices that are on but not connected or paired are all listed',
+    () async {
+      final now = DateTime.now();
+      // Named and connectable, never connected (e.g. a smart band).
+      bluetooth.records.add(record('B1:00', -62, name: 'Mi Smart Band 8'));
+      // Nameless earbuds advertising only manufacturer data.
+      bluetooth.records.add(
+        record(
+          'B2:00',
+          -58,
+          name: '',
+          at: now,
+          manufacturerData: const {
+            0x0075: [0x01, 0x02],
+          },
+        ),
+      );
+      // A beacon that can't be connected to at all.
+      bluetooth.records.add(
+        BleScanRecord(
+          id: 'B3:00',
+          name: '',
+          rssi: -80,
+          txPower: -59,
+          isConnectable: false,
+          serviceUuids: const ['FEAA'],
+          manufacturerData: const {},
+          timestamp: now,
+        ),
+      );
+      // A covert earpiece by name.
+      bluetooth.records.add(record('B4:00', -55, name: 'Nano Spy Earpiece'));
+      await pumpEventQueue();
+
+      final state = container.read(scannerViewModelProvider);
+      final ids = state.devices.map((d) => d.id).toSet();
+      expect(ids, {'B1:00', 'B2:00', 'B3:00', 'B4:00'});
+      // Listed from their advertisements only: nothing was connected.
+      expect(state.devices.every((d) => !d.isConnected), isTrue);
+      expect(
+        state.devices.firstWhere((d) => d.id == 'B3:00').isConnectable,
+        isFalse,
+      );
+      final shown = {
+        for (final g in state.visibleGroups(DeviceFilter.all))
+          for (final m in g.members) m.id,
+      };
+      expect(shown, containsAll(ids));
+      expect(bluetooth.owners, contains('wireless_scanner'));
+    },
+  );
+
   group('empty reasons', () {
     test('a filter that hides everything is not "scanning"', () async {
       bluetooth.records.add(record('AA:BB', -80, name: 'Galaxy S24'));
@@ -303,6 +356,81 @@ void main() {
 
     final devices = container.read(scannerViewModelProvider).devices;
     expect(devices.map((d) => d.id), ['22:22']);
+  });
+
+  group('two devices of the same model are both listed', () {
+    final tenSecondsAgo = DateTime.now().subtract(const Duration(seconds: 10));
+
+    test(
+      'fixed (public / static) addresses never replace each other',
+      () async {
+        bluetooth.records.add(
+          record(
+            'C4:47:00:00:00:01',
+            -70,
+            name: 'Mi Smart Band 8',
+            at: tenSecondsAgo,
+          ),
+        );
+        await pumpEventQueue();
+        bluetooth.records.add(
+          record('E8:12:00:00:00:02', -68, name: 'Mi Smart Band 8'),
+        );
+        await pumpEventQueue();
+
+        final ids = container
+            .read(scannerViewModelProvider)
+            .devices
+            .map((d) => d.id)
+            .toSet();
+        expect(ids, {'C4:47:00:00:00:01', 'E8:12:00:00:00:02'});
+      },
+    );
+
+    test(
+      'random addresses at very different strength are two devices',
+      () async {
+        bluetooth.records.add(
+          record(
+            '5A:00:00:00:00:01',
+            -85,
+            name: 'realme Buds',
+            at: tenSecondsAgo,
+          ),
+        );
+        await pumpEventQueue();
+        bluetooth.records.add(
+          record('6B:00:00:00:00:02', -55, name: 'realme Buds'),
+        );
+        await pumpEventQueue();
+
+        expect(container.read(scannerViewModelProvider).devices, hasLength(2));
+      },
+    );
+
+    test(
+      'a real rotation (random address, same strength) still merges',
+      () async {
+        bluetooth.records.add(
+          record(
+            '5A:00:00:00:00:01',
+            -60,
+            name: 'realme Buds',
+            at: tenSecondsAgo,
+          ),
+        );
+        await pumpEventQueue();
+        bluetooth.records.add(
+          record('6B:00:00:00:00:02', -63, name: 'realme Buds'),
+        );
+        await pumpEventQueue();
+
+        expect(
+          container.read(scannerViewModelProvider).devices.map((d) => d.id),
+          ['6B:00:00:00:00:02'],
+        );
+      },
+    );
   });
 
   group('identity (aliasesOf / identityVersion)', () {

@@ -12,13 +12,13 @@ suggested order is at the bottom. Already done, so not in this list: hall
 map, BLE fingerprint/rotation grouping (2026-10-18), and Bluetooth node setup.
 
 ### ESP32 — firmware only (no new hardware)
-1. **Wi-Fi probe-request sniffing** ⭐
+1. ✅ DONE 2026-11-29 (fw 1.3.0) — **Wi-Fi probe-request sniffing** ⭐
    - Phones with Wi-Fi on send probe requests even when unconnected, so this catches phones with Bluetooth off.
    - Use ESP32 promiscuous mode.
    - Send the probe count and RSSI as a new sighting kind.
    - MAC randomisation means: report "new phone signal" and strength, not an exact count.
 2. **Bluetooth OTA firmware update from the app.** Update every node with no computer.
-3. **Node health.** Report firmware version, uptime, RSSI to the host and last-seen time. Warn before power runs out.
+3. ✅ DONE 2026-11-29 (fw 1.2.0, except power warning → #7) — **Node health.** Report firmware version, uptime, RSSI to the host and last-seen time. Warn before power runs out.
 
 ### ESP32 + cheap module
 4. **Cellular call/data detector** using an AD8317/AD8318 RF log-detector into the ESP32 ADC. Catches 900/1800 MHz bursts from phones not in airplane mode.

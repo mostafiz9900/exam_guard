@@ -41,6 +41,17 @@ final _withOffline = HallState(
   role: HallRole.host,
   status: HallLinkStatus.hosting,
   members: hostingWithNode.members,
+  nodeHealth: {
+    'N-A1B2C3': NodeHealth(
+      firmware: '1.1.5',
+      uptime: const Duration(days: 1, hours: 3),
+      wifiRssi: -79,
+      freeHeapKb: 22,
+      bleCount: 18,
+      wifiCount: 7,
+      receivedAt: DateTime.now(),
+    ),
+  },
   offlineNodes: [
     OfflineNode(
       member: const HallMember(
@@ -392,6 +403,75 @@ void main() {
       expect(find.text('Pahara-Front-left'), findsOneWidget);
       expect(find.text('Ready for nodes'), findsOneWidget);
       expect(find.byKey(const Key('node_host_button')), findsNothing);
+    });
+  });
+
+  group('node health', () {
+    HallState withHealth(NodeHealth h) => HallState(
+      selfId: 'P-ME',
+      nodeKey: 'K7M2Q9XW3D',
+      role: HallRole.host,
+      status: HallLinkStatus.hosting,
+      members: hostingWithNode.members,
+      nodeHealth: {'N-A1B2C3': h},
+    );
+
+    NodeHealth health({String fw = '1.3.0', int rssi = -58}) => NodeHealth(
+      firmware: fw,
+      uptime: const Duration(hours: 2, minutes: 14),
+      wifiRssi: rssi,
+      freeHeapKb: 120,
+      bleCount: 12,
+      wifiCount: 5,
+      probeCount: 3,
+      receivedAt: DateTime.now(),
+    );
+
+    testWidgets('old firmware: says a health report needs 1.2.0', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const SensorNodesScreen(),
+        rig: _Rig(hall: hostingWithNode),
+      );
+      expect(find.textContaining('firmware 1.2.0 or newer'), findsOneWidget);
+    });
+
+    testWidgets('shows signal, uptime, heard and firmware', (tester) async {
+      await _pump(
+        tester,
+        const SensorNodesScreen(),
+        rig: _Rig(hall: withHealth(health())),
+      );
+      expect(find.text('Wi-Fi strong (-58 dBm)'), findsOneWidget);
+      expect(find.text('On for 2 h 14 min'), findsOneWidget);
+      expect(find.text('12 BLE · 5 Wi-Fi'), findsOneWidget);
+      expect(find.text('3 phone Wi-Fi signals'), findsOneWidget);
+      expect(find.text('Firmware 1.3.0'), findsOneWidget);
+      expect(find.textContaining('Weak Wi-Fi'), findsNothing);
+    });
+
+    testWidgets('weak Wi-Fi and old firmware are called out', (tester) async {
+      await _pump(
+        tester,
+        const SensorNodesScreen(),
+        rig: _Rig(hall: withHealth(health(fw: '1.1.5', rssi: -82))),
+      );
+      expect(find.text('Wi-Fi weak (-82 dBm)'), findsOneWidget);
+      expect(find.textContaining('Weak Wi-Fi'), findsOneWidget);
+      expect(find.text('Firmware 1.1.5 · update to 1.3.0'), findsOneWidget);
+    });
+
+    testWidgets('light button asks the node to blink', (tester) async {
+      final r = await _pump(
+        tester,
+        const SensorNodesScreen(),
+        rig: _Rig(hall: hostingWithNode),
+      );
+      await _tap(tester, find.byKey(const Key('node_identify_N-A1B2C3')));
+      expect(r.hall.identified, ['N-A1B2C3']);
+      expect(find.textContaining('flickers for 10 seconds'), findsOneWidget);
     });
   });
 

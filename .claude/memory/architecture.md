@@ -3,7 +3,7 @@
 > Rules for this structure: .claude/memory/rules.md
 
 ## Stack
-- Flutter 3.47 (via fvm), Dart ^3.13
+- Flutter 3.50 (via fvm, `.fvm/flutter_sdk`), material_ui (not flutter/material)
 - State: hooks_riverpod 3.4 (manual Notifier providers, no codegen, no StateNotifier) + flutter_hooks
 - Android: AGP 9.1.0 · Gradle 9.3.1 · Kotlin 2.4.0 · compileSdk 37
 - iOS: min 15.0 · Swift Package Manager (no CocoaPods)

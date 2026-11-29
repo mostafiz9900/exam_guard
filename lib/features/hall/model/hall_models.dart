@@ -130,6 +130,106 @@ class OfflineNode {
   final DateTime since;
 }
 
+/// How well a node reaches the hotspot / router.
+enum NodeWifiQuality { good, fair, weak }
+
+/// A sensor node's own report about itself (firmware 1.2.0+), sent every
+/// [NodeHealth.reportEvery].
+@immutable
+class NodeHealth {
+  const NodeHealth({
+    required this.firmware,
+    required this.uptime,
+    required this.wifiRssi,
+    required this.freeHeapKb,
+    required this.bleCount,
+    required this.wifiCount,
+    this.probeCount = 0,
+    required this.receivedAt,
+  });
+
+  /// Firmware in firmware/esp32 — bump together with `kFirmwareVersion`.
+  static const String latestFirmware = '1.3.0';
+  static const Duration reportEvery = Duration(seconds: 10);
+
+  /// Three missed reports: the numbers no longer describe the node.
+  static const Duration staleAfter = Duration(seconds: 35);
+
+  /// Below this the WebSocket starts dropping batches.
+  static const int weakRssi = -75;
+  static const int fairRssi = -65;
+
+  /// Below this the node may restart on its own.
+  static const int lowHeapKb = 30;
+
+  final String firmware;
+  final Duration uptime;
+
+  /// Signal of the Wi-Fi the node is joined to (dBm, 0 = unknown).
+  final int wifiRssi;
+  final int freeHeapKb;
+
+  /// Devices the node heard in the last 15 s.
+  final int bleCount;
+  final int wifiCount;
+
+  /// Phone Wi-Fi probe sources heard in the last 15 s (firmware 1.3.0+).
+  /// Phones use random addresses, so this is activity, not a phone count.
+  final int probeCount;
+  final DateTime receivedAt;
+
+  NodeWifiQuality get wifiQuality => wifiRssi >= fairRssi
+      ? NodeWifiQuality.good
+      : wifiRssi >= weakRssi
+      ? NodeWifiQuality.fair
+      : NodeWifiQuality.weak;
+
+  bool get isLowMemory => freeHeapKb > 0 && freeHeapKb < lowHeapKb;
+
+  bool isStale(DateTime now) => now.difference(receivedAt) > staleAfter;
+
+  /// True when [firmware] is older than [latestFirmware].
+  bool get isOutdated => compareVersions(firmware, latestFirmware) < 0;
+
+  /// Compares dotted versions numerically ("1.10.0" > "1.9.2").
+  static int compareVersions(String a, String b) {
+    List<int> parts(String v) => [
+      for (final p in v.trim().split('.')) int.tryParse(p) ?? 0,
+    ];
+    final x = parts(a);
+    final y = parts(b);
+    for (var i = 0; i < 3; i++) {
+      final d = (i < x.length ? x[i] : 0) - (i < y.length ? y[i] : 0);
+      if (d != 0) return d.sign;
+    }
+    return 0;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is NodeHealth &&
+      other.firmware == firmware &&
+      other.uptime == uptime &&
+      other.wifiRssi == wifiRssi &&
+      other.freeHeapKb == freeHeapKb &&
+      other.bleCount == bleCount &&
+      other.wifiCount == wifiCount &&
+      other.probeCount == probeCount &&
+      other.receivedAt == receivedAt;
+
+  @override
+  int get hashCode => Object.hash(
+    firmware,
+    uptime,
+    wifiRssi,
+    freeHeapKb,
+    bleCount,
+    wifiCount,
+    probeCount,
+    receivedAt,
+  );
+}
+
 /// What the host's QR code carries: where to connect and the join token.
 @immutable
 class HallInvite {

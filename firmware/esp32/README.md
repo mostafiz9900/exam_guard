@@ -84,6 +84,7 @@ to preset the hotspot, key, name, hub address or setup password.
 | Fast blink | Wi-Fi OK, can't reach the host phone (hall not hosted yet?) |
 | Slow blink | Not on Wi-Fi (hotspot off, wrong password) |
 | Double blink | Setup mode (5 minutes) — ready for the app |
+| Very fast flicker | Someone tapped 💡 for this node in the app (10 s) — "this one" |
 
 ## 4. It looks after itself
 
@@ -101,6 +102,19 @@ to preset the hotspot, key, name, hub address or setup password.
   phones for devices the node hears (rules: in the room, untrusted, heard
   over 3 s; random address changes are not "new").
 - Shows **Sensor node offline** on every phone if it disappears.
+- **Health** (firmware 1.2.0+) under each node on the Sensor nodes screen:
+  Wi-Fi signal (strong / OK / weak), how long it has been on, devices heard,
+  firmware version. Warns about weak Wi-Fi, low memory, missing reports and
+  older firmware.
+- **Phone Wi-Fi signals** (firmware 1.3.0+): phones with Wi-Fi on send
+  probe requests while looking for networks — even with Bluetooth off and
+  not connected. The node hears them and the app shows them as
+  "Phone (Wi-Fi signal)" in the lists and on the hall map. After the
+  baseline, a close one (≥ -65 dBm, heard over 2 s) raises an alert, at
+  most once per node every 2 minutes (phones change their random address
+  on almost every scan, so one phone looks like many).
+- **💡 Identify**: tap the light button next to a node and its LED flickers
+  very fast for 10 s, so you know which board is which while placing them.
 - **Hall map** (Sensor nodes → Open hall map): place each node on the seat
   map once per room; every suspicious device the nodes hear is drawn as a
   likely area with its nearest seat ("Log incident at C4"). Nodes hearing
@@ -123,7 +137,7 @@ service `e9a40001-5c1d-4b6a-9e2f-3d8c7b1a0e01` — see
 
 | Characteristic | | |
 |---|---|---|
-| `…0002` info | read | `{"v":1,"id":"N-A1B2C3","name":…,"fw":"1.1.0","key":bool}` |
+| `…0002` info | read | `{"v":1,"id":"N-A1B2C3","name":…,"fw":"1.3.0","key":bool}` |
 | `…0003` networks | read | `[{"s":ssid,"r":rssi,"o":1 if open}]`, strongest 12 |
 | `…0004` config | write | `{"v":1,"ssid","pass","key","name","hub"}` or `{"v":1,"cmd":"scan"}` |
 | `…0005` status | read, notify | `{"s":state,"d":detail}` |
@@ -143,12 +157,29 @@ JSON over a WebSocket to `ws://<host>:47800` — see
   at -90 dBm or stronger, with raw clues (Bluetooth company id, first data
   byte, service UUIDs, Wi-Fi SSID). The app classifies them with the same
   rules as the phones.
+- `status` every 10 s (and right after joining):
+  `{"fw":"1.3.0","up":secs,"wrssi":dBm,"heap":kB,"ble":n,"wifi":n,"probe":n}`.
+  Older apps ignore it.
+
+- `probes` every 2 s (firmware 1.3.0+, sent even when empty):
+  `{"ch":channel,"items":[{"id":MAC,"rssi":dBm,"n":count,"rnd":1}]}` —
+  phones' Wi-Fi probe requests from the last 15 s, strongest 40, ≥ -85 dBm.
+  A separate type so older apps ignore it (instead of reading BLE).
+
+It accepts from the host phone:
+
+- `identify` `{"secs":10}` — flicker the LED (max 30 s). Older firmware
+  ignores it, so the app says "health report needs firmware 1.2.0".
 
 Unlike an iPhone, the ESP32 sees Apple's own Bluetooth data, so a node can
 recognise AirPods even when every invigilator uses an iPhone.
 
 ## Limits
 
+- Phone Wi-Fi probes are heard on the node's own Wi-Fi channel only (it
+  stays joined to the hotspot). Phones probe on every channel, so most are
+  caught, not all. A phone with Wi-Fi fully off, or only on mobile data,
+  is not seen.
 - 2.4 GHz Wi-Fi and Bluetooth Low Energy only. Classic-only Bluetooth
   earpieces that don't advertise over BLE are not seen by the node (Android
   phones in the hall still find those).

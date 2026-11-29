@@ -17,6 +17,19 @@ abstract final class HallProtocol {
   static const String alert = 'alert';
   static const String members = 'members';
 
+  /// Node → hub, every 10 s (firmware 1.2.0+): the node's own health.
+  static const String nodeStatus = 'status';
+
+  /// Node → hub, every 2 s (firmware 1.3.0+): phones' Wi-Fi probe
+  /// requests. A separate type so older apps don't read them as BLE.
+  static const String probes = 'probes';
+
+  /// Phone → hub → node: blink the node's light so it can be found.
+  static const String identify = 'identify';
+
+  /// How long a node blinks for one identify request.
+  static const int identifySeconds = 10;
+
   /// Reasons in [reject] messages.
   static const String badToken = 'bad_token';
   static const String badVersion = 'bad_version';
@@ -215,6 +228,99 @@ abstract final class HallProtocol {
       detectedAt: DateTime.fromMillisecondsSinceEpoch(at.toInt()),
     );
   }
+
+  // ── node status / identify ────────────────────────────────────────────
+
+  /// What firmware sends; used by tests and the fake node tool.
+  static Map<String, Object?> encodeNodeStatus(String from, NodeHealth h) =>
+      _msg(nodeStatus, {
+        'from': from,
+        'fw': h.firmware,
+        'up': h.uptime.inSeconds,
+        'wrssi': h.wifiRssi,
+        'heap': h.freeHeapKb,
+        'ble': h.bleCount,
+        'wifi': h.wifiCount,
+        'probe': h.probeCount,
+      });
+
+  /// Null without a firmware version; missing numbers read as 0.
+  static NodeHealth? decodeNodeStatus(
+    Map<String, Object?> json, {
+    DateTime? receivedAt,
+  }) {
+    final fw = json['fw'];
+    if (fw is! String || fw.trim().isEmpty) return null;
+    int number(String key) {
+      final v = json[key];
+      return v is num ? v.toInt() : 0;
+    }
+
+    final rssi = number('wrssi');
+    return NodeHealth(
+      firmware: fw.trim(),
+      uptime: Duration(seconds: number('up').clamp(0, 1 << 31)),
+      // Positive values are the ESP32's "not connected" marker.
+      wifiRssi: rssi < 0 ? rssi : 0,
+      freeHeapKb: number('heap').clamp(0, 1 << 20),
+      bleCount: number('ble').clamp(0, 10000),
+      wifiCount: number('wifi').clamp(0, 10000),
+      probeCount: number('probe').clamp(0, 10000),
+      receivedAt: receivedAt ?? DateTime.now(),
+    );
+  }
+
+  /// Firmware shape: `{"t":"probes","items":[{"id":MAC,"rssi":-60,"n":3,
+  /// "rnd":1}]}`. Each becomes a Wi-Fi "device" with a `probe:` id.
+  static List<ScannedDeviceModel> decodeProbes(
+    Map<String, Object?> json, {
+    DateTime? receivedAt,
+  }) {
+    final now = receivedAt ?? DateTime.now();
+    return [
+      for (final item in (json['items'] as List?) ?? const [])
+        if (item is Map &&
+            item['id'] is String &&
+            (item['id']! as String).isNotEmpty &&
+            item['rssi'] is num &&
+            (item['rssi']! as num) < 0)
+          ScannedDeviceModel(
+            id:
+                '${ScannedDeviceModel.probeIdPrefix}'
+                '${(item['id']! as String).toUpperCase()}',
+            name: '',
+            manufacturer: ScannedDeviceModel.wifiManufacturer,
+            deviceType: ScannedDeviceModel.wifiProbeType,
+            rssi: (item['rssi']! as num).toInt(),
+            isConnectable: false,
+            lastSeen: now,
+            firstSeen: now,
+            transport: DeviceTransport.wifi,
+          ),
+    ];
+  }
+
+  /// Test / fake-node helper: the firmware's `probes` message.
+  static Map<String, Object?> encodeProbes(
+    String from,
+    List<({String mac, int rssi})> items,
+  ) => _msg(probes, {
+    'from': from,
+    'items': [
+      for (final i in items) {'id': i.mac, 'rssi': i.rssi, 'n': 1},
+    ],
+  });
+
+  /// [node] names the target when a member phone asks the host to forward.
+  static Map<String, Object?> encodeIdentify(
+    String node, {
+    int seconds = identifySeconds,
+  }) => _msg(identify, {'node': node, 'secs': seconds});
+
+  static String? identifyTargetOf(Map<String, Object?> json) =>
+      json['node'] is String && (json['node']! as String).isNotEmpty
+      ? json['node']! as String
+      : null;
 
   static String? fromOf(Map<String, Object?> json) =>
       json['from'] is String ? json['from']! as String : null;

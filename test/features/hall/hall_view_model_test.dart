@@ -324,6 +324,124 @@ void main() {
     },
   );
 
+  test('node health reaches every phone and goes with the node', () async {
+    await hostAndJoin();
+    final node = await joinNode('N-H1', 'Pahara-Node-Health');
+    await _until(() => member.state.nodeCount == 1);
+
+    node.send({
+      't': 'status',
+      'v': 1,
+      'from': 'spoofed',
+      'fw': '1.3.0',
+      'up': 3725,
+      'wrssi': -80,
+      'heap': 120,
+      'ble': 14,
+      'wifi': 6,
+    });
+    await _until(() => host.state.nodeHealth.containsKey('N-H1'));
+    await _until(() => member.state.nodeHealth.containsKey('N-H1'));
+    final h = member.state.nodeHealth['N-H1']!;
+    expect(h.firmware, '1.3.0');
+    expect(h.uptime, const Duration(hours: 1, minutes: 2, seconds: 5));
+    expect(h.wifiQuality, NodeWifiQuality.weak);
+    expect(h.bleCount, 14);
+    expect(h.isOutdated, isFalse);
+
+    await node.disconnect();
+    await _until(() => host.state.nodeHealth.isEmpty);
+    await _until(() => member.state.nodeHealth.isEmpty);
+  });
+
+  test('node probes reach every phone, apart from its sightings', () async {
+    await hostAndJoin();
+    final node = await joinNode('N-P1', 'Pahara-Node-Probe');
+    await _until(() => member.state.nodeCount == 1);
+
+    node.send(earpiece('EE:00:00:00:00:09', -60));
+    node.send(
+      HallProtocol.encodeProbes('spoofed', [
+        (mac: 'da:00:00:00:00:01', rssi: -58),
+      ]),
+    );
+    bool hasBoth(HallState s) =>
+        s.remoteDevices.any((r) => r.device.isWifiProbe) &&
+        s.remoteDevices.any((r) => r.device.id == 'EE:00:00:00:00:09');
+    await _until(() => hasBoth(host.state));
+    await _until(() => hasBoth(member.state));
+    final p = member.state.remoteDevices.firstWhere(
+      (r) => r.device.isWifiProbe,
+    );
+    expect(p.sourceId, 'N-P1');
+    expect(p.device.id, 'probe:DA:00:00:00:00:01');
+
+    // A new sightings batch keeps the probes; an empty probe batch clears
+    // them but keeps the sightings.
+    node.send(earpiece('EE:00:00:00:00:09', -61));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(hasBoth(host.state), isTrue);
+    node.send(HallProtocol.encodeProbes('N-P1', const []));
+    await _until(
+      () => !host.state.remoteDevices.any((r) => r.device.isWifiProbe),
+    );
+    expect(
+      host.state.remoteDevices.any((r) => r.device.id == 'EE:00:00:00:00:09'),
+      isTrue,
+    );
+  });
+
+  test('a phone cannot send probes in a node\'s name', () async {
+    await hostAndJoin();
+    member.container
+        .read(localLinkClientProvider)
+        .send(
+          HallProtocol.encodeProbes('N-X', [
+            (mac: 'AA:00:00:00:00:01', rssi: -50),
+          ]),
+        );
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(
+      host.state.remoteDevices.where((r) => r.device.isWifiProbe),
+      isEmpty,
+    );
+  });
+
+  test('a phone cannot report health for a node', () async {
+    await hostAndJoin();
+    await joinNode('N-H2', 'Node');
+    await _until(() => member.state.nodeCount == 1);
+    member.container.read(localLinkClientProvider).send({
+      't': 'status',
+      'v': 1,
+      'from': 'N-H2',
+      'fw': '9.9.9',
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(host.state.nodeHealth, isEmpty);
+  });
+
+  test('identify reaches the node from the host and from a member', () async {
+    await hostAndJoin();
+    final node = await joinNode('N-ID', 'Node');
+    final got = <Map<String, Object?>>[];
+    node.messages.listen((m) {
+      if (m['t'] == 'identify') got.add(m);
+    });
+    await _until(() => member.state.nodeCount == 1);
+
+    expect(host.vm.identifyNode('N-ID'), isTrue);
+    await _until(() => got.length == 1);
+    expect(got.single['secs'], HallProtocol.identifySeconds);
+
+    expect(member.vm.identifyNode('N-ID'), isTrue);
+    await _until(() => got.length == 2);
+
+    // Not a node / not here.
+    expect(host.vm.identifyNode('N-NOPE'), isFalse);
+    expect(host.vm.identifyNode(member.state.selfId), isFalse);
+  });
+
   test('dismissing an offline node stops the warning', () async {
     await host.vm.host();
     final node = await joinNode('N-8', 'Node');

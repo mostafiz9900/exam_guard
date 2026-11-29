@@ -43,7 +43,7 @@
 #### scanner — Per-packet classification flickers; random-address rotation looks like duplicates
 - **What Happens**: Names/categories flipped between packets; the same phone/earbud showed twice for ~30 s.
 - **Why**: Android delivers advertisement and scan response separately (name often only in one). Phones/earbuds rotate random MAC every few minutes; old entry lingered until eviction.
-- **How to Avoid**: `ScannerRepository` merges per-id advertised data (`_AdvertisedProfile`); use FBP's cached `device.advName`. `ScannerViewModel._rotatedFrom` replaces a ≥5 s silent entry with the same identity. `ScannedDeviceModel.name` holds only the advertised name — fallback labels come from `displayName`.
+- **How to Avoid**: `ScannerRepository` merges per-id advertised data (`_AdvertisedProfile`); use FBP's cached `device.advName`. `ScannerViewModel._rotatedFrom` replaces a ≥5 s silent entry with the same identity. Only addresses that can rotate (`ScannedDeviceModel.mayRotate`: resolvable private, first hex 4–7, or a non-MAC iOS UUID) and only within 15 dB — otherwise two same-model devices (two "Mi Smart Band 8") replaced each other and one vanished from the list (fixed 2026-11-29). `ScannedDeviceModel.name` holds only the advertised name — fallback labels come from `displayName`.
 - **Discovered**: 2026-10-17
 
 #### radar — Raw RSSI must be smoothed before it drives trend/distance
@@ -251,3 +251,15 @@
 - **How to Avoid**: Always use `context.appLocalizationDelegates` (lib/core/localization/app_localization.dart). It keeps easy_localization's translation delegate (`.first`) and adds `material_ui`'s `GlobalMaterialLocalizations.delegates`. Never pass easy's `context.localizationDelegates` to a MaterialApp, including in tests. When easy_localization ships a material_ui-aware release, re-check the `.first` assumption.
 - Also: run tests with the project-pinned SDK `.fvm/flutter_sdk/bin/flutter` (3.50). `~/fvm/default` is still 3.47.6.
 - Riverpod 3.5: `ref.exists(p)` is deprecated → `ref.read(p.exists)` (the message says `exist`, but the getter is `exists`).
+
+#### Tooling — No .dart_tool/package_config.json = thousands of fake errors
+- **What Happens**: `flutter analyze --no-pub` reported 15 000+ errors (every import "doesn't exist") and the IDE flagged `immutable`, `Colors`, `.tr()` as undefined in untouched code.
+- **Why**: The package config was missing (fresh clone / cleaned tool dir); `--no-pub` doesn't regenerate it.
+- **How to Avoid**: Run `.fvm/flutter_sdk/bin/flutter pub get` first. Also `dart format` on whole folders reformats unrelated files — revert those to keep diffs focused.
+- **Discovered**: 2026-11-29
+
+#### firmware/hall — Phone Wi-Fi probes: random addresses and one channel
+- **What Happens**: Phones send probe requests from a new random MAC on almost every scan, so one phone looks like many devices; a node joined to the hotspot only hears its own channel.
+- **How to Avoid**: Never alert per probe address without a per-node cooldown (`NodeAlertTracker.probeCooldown`); never present probe numbers as a phone count. Probes travel in their own `probes` message (old apps would read an unknown `tx` as BLE and alert on it). Probe batches and sighting batches replace only their own entries in `HallViewModel._remote` (`isWifiProbe`). The host phone itself doesn't probe while running the hotspot; invigilators' phones do — the baseline catches only non-rotating ones.
+- **Discovered**: 2026-11-29
+

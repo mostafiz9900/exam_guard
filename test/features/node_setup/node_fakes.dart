@@ -261,6 +261,14 @@ class FakeHall extends HallViewModel {
 
   @override
   Future<void> host() async => hostCalls++;
+
+  final List<String> identified = [];
+
+  @override
+  bool identifyNode(String nodeId) {
+    identified.add(nodeId);
+    return true;
+  }
 }
 
 class FakeSession extends SessionViewModel {

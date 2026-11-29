@@ -12,6 +12,9 @@ String deviceTypeLabel(String type) {
   if (type == ScannedDeviceModel.appleHiddenType) {
     return 'scan_type_apple_hidden'.tr();
   }
+  if (type == ScannedDeviceModel.wifiProbeType) {
+    return 'scan_type_phone_probe'.tr();
+  }
   if (type == 'Wi-Fi Access Point') return 'scan_type_wifi_ap'.tr();
   if (type == 'Computer / Laptop') return 'scan_type_computer'.tr();
   if (type == 'Bluetooth Device') return 'scan_type_classic_other'.tr();
@@ -32,6 +35,9 @@ String deviceTypeLabel(String type) {
 String deviceTypeShortLabel(String type) {
   if (type == ScannedDeviceModel.appleHiddenType) {
     return 'scan_short_apple'.tr();
+  }
+  if (type == ScannedDeviceModel.wifiProbeType) {
+    return 'scan_short_phone_probe'.tr();
   }
   if (type == 'Wi-Fi Access Point') return 'scan_short_wifi_ap'.tr();
   if (type == 'Computer / Laptop') return 'scan_short_computer'.tr();

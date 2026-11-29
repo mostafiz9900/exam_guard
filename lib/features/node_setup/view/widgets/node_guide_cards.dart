@@ -259,6 +259,12 @@ class NodeLedCard extends StatelessWidget {
           title: 'node_led_double'.tr(),
           text: 'node_led_double_text'.tr(),
         ),
+        NodeGuideRow(
+          icon: Icons.flare_rounded,
+          iconColor: Colors.amber.shade700,
+          title: 'node_led_identify'.tr(),
+          text: 'node_led_identify_text'.tr(),
+        ),
       ],
     );
   }

@@ -17,7 +17,9 @@ bool isRoomEquipment(ScannedDeviceModel d) {
       type == ScannedDeviceModel.appleHiddenType ||
       type == WirelessClassifier.hotspotType;
   return switch (d.transport) {
-    DeviceTransport.wifi => type != WirelessClassifier.hotspotType,
+    DeviceTransport.wifi =>
+      type != WirelessClassifier.hotspotType &&
+          type != WirelessClassifier.probeType,
     DeviceTransport.classic => !personal(),
     DeviceTransport.ble => d.hasName && !personal(),
   };

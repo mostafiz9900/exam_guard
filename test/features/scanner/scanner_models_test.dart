@@ -1,6 +1,7 @@
 import 'package:exam_guard/features/scanner/model/new_device_alert.dart';
 import 'package:exam_guard/features/scanner/model/scanned_device_group.dart';
 import 'package:exam_guard/features/scanner/model/scanned_device_model.dart';
+import 'package:exam_guard/features/scanner/model/room_equipment.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final _t = DateTime(2026, 10, 18, 9);
@@ -138,5 +139,29 @@ void main() {
         'acknowledged)',
       );
     });
+  });
+
+  test('a phone Wi-Fi probe is never room equipment', () {
+    final probe = ScannedDeviceModel(
+      id: '${ScannedDeviceModel.probeIdPrefix}DA:00:00:00:00:01',
+      name: '',
+      manufacturer: ScannedDeviceModel.wifiManufacturer,
+      deviceType: ScannedDeviceModel.wifiProbeType,
+      rssi: -60,
+      lastSeen: DateTime(2026),
+      firstSeen: DateTime(2026),
+      transport: DeviceTransport.wifi,
+    );
+    expect(isRoomEquipment(probe), isFalse);
+    expect(probe.deviceType, contains('Smartphone'));
+    expect(
+      isRoomEquipment(
+        probe.copyWith(
+          id: 'wifi:AA:00:00:00:00:01',
+          deviceType: 'Wi-Fi Access Point',
+        ),
+      ),
+      isTrue,
+    );
   });
 }

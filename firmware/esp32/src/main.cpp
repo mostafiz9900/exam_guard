@@ -5,6 +5,11 @@
 // first data byte, service UUIDs, SSID) to the host phone's hall hub over a
 // WebSocket. The app classifies them with the phones' own rules.
 // Protocol: lib/features/hall/repository/hall_protocol.dart (v1).
+// Every 10 s it also reports its own health ("status": firmware, uptime,
+// Wi-Fi signal, free memory, devices heard), and an "identify" message
+// from the app flickers the LED so the node can be found among several.
+// It also listens for Wi-Fi probe requests (phones looking for networks,
+// even with Bluetooth off) and sends them every 2 s as "probes".
 //
 // Setup (first start without settings, or hold BOOT 3 s) for 5 minutes:
 // - from the Pahara app over Bluetooth: Sensor nodes → Add a node. The
@@ -20,6 +25,7 @@
 #include <WebSocketsClient.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
+#include <esp_wifi.h>
 
 #include <algorithm>
 #include <map>
@@ -36,9 +42,15 @@
 namespace {
 
 constexpr int kProtocolVersion = 1;
-constexpr const char* kFirmwareVersion = "1.1.0";
+constexpr const char* kFirmwareVersion = "1.3.0";  // = NodeHealth.latestFirmware
 constexpr uint32_t kSendEveryMs = 2000;
 constexpr uint32_t kWifiScanEveryMs = 30000;
+constexpr uint32_t kStatusEveryMs = 10000;
+constexpr uint32_t kMaxIdentifyMs = 30000;
+// Wi-Fi probe requests: phones change their address often, so keep few.
+constexpr size_t kMaxProbes = 200;
+constexpr size_t kMaxProbeItems = 40;
+constexpr int kMinProbeRssi = -85;
 // Only devices heard recently, about inside the hall, are sent.
 constexpr uint32_t kFreshMs = 15000;
 constexpr uint32_t kForgetMs = 30000;
@@ -107,9 +119,10 @@ void saveSettings(const Settings& s) {
 
 // ── LED ──────────────────────────────────────────────────────────────────
 // Solid = live in a hall · fast blink = Wi-Fi OK, no hub · slow blink = no
-// Wi-Fi · double blink = setup mode.
+// Wi-Fi · double blink = setup mode · very fast flicker = identify (asked
+// from the app, overrides the others for a few seconds).
 
-enum class LedMode { noWifi, noHub, live, setup };
+enum class LedMode { noWifi, noHub, live, setup, identify };
 volatile LedMode gLed = LedMode::noWifi;
 Ticker gLedTicker;
 
@@ -125,6 +138,9 @@ void ledTick() {
       break;
     case LedMode::noWifi:
       on = (t / 1000) % 2;
+      break;
+    case LedMode::identify:
+      on = (t / 60) % 2;  // ~8 Hz, unlike any status pattern
       break;
     case LedMode::setup: {
       const uint32_t p = t % 1200;  // on-off-on, long pause
@@ -248,6 +264,72 @@ void pollWifiScan() {
     // Async, hidden networks too, active, 120 ms per channel: only short
     // gaps in the link.
     WiFi.scanNetworks(true, true, false, 120);
+  }
+}
+
+// ── Wi-Fi probe requests ─────────────────────────────────────────────────
+// Phones with Wi-Fi on send probe requests while looking for networks, even
+// when not connected and with Bluetooth off. The node hears them on its own
+// channel only (it stays joined to the hotspot), which still catches most:
+// phones probe on every channel. Most phones use a random address per scan,
+// so this means "a phone is here", not a count of phones.
+
+struct Probe {
+  float rssi = 0;
+  uint32_t lastSeenMs = 0;
+  uint16_t count = 0;
+  bool randomized = false;  // locally administered (random) address
+};
+
+std::map<std::string, Probe> gProbes;
+std::mutex gProbeLock;
+uint8_t gOwnMac[6] = {0};
+
+// Runs in the Wi-Fi task: keep it short.
+void onPromiscuous(void* buf, wifi_promiscuous_pkt_type_t type) {
+  if (type != WIFI_PKT_MGMT) return;
+  const auto* pkt = static_cast<const wifi_promiscuous_pkt_t*>(buf);
+  if (pkt->rx_ctrl.sig_len < 24) return;
+  const uint8_t* f = pkt->payload;
+  // Frame control: type 0 (management), subtype 4 (probe request).
+  if ((f[0] & 0xFC) != 0x40) return;
+  const uint8_t* src = f + 10;
+  if (memcmp(src, gOwnMac, 6) == 0) return;
+  if (src[0] & 0x01) return;  // multicast source: malformed
+  const int rssi = pkt->rx_ctrl.rssi;
+  if (rssi >= 0 || rssi < kMinProbeRssi) return;
+  char key[18];
+  snprintf(key, sizeof key, "%02X:%02X:%02X:%02X:%02X:%02X", src[0], src[1],
+           src[2], src[3], src[4], src[5]);
+  const uint32_t now = millis();
+  std::lock_guard<std::mutex> guard(gProbeLock);
+  auto it = gProbes.find(key);
+  if (it == gProbes.end()) {
+    if (gProbes.size() >= kMaxProbes) return;
+    Probe p;
+    p.rssi = rssi;
+    p.lastSeenMs = now;
+    p.count = 1;
+    p.randomized = (src[0] & 0x02) != 0;
+    gProbes.emplace(key, p);
+    return;
+  }
+  Probe& p = it->second;
+  p.rssi += kRssiAlpha * (rssi - p.rssi);
+  p.lastSeenMs = now;
+  if (p.count < 0xFFFF) p.count++;
+}
+
+void startProbeSniffing() {
+  WiFi.macAddress(gOwnMac);
+  wifi_promiscuous_filter_t filter = {};
+  filter.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT;
+  esp_wifi_set_promiscuous_filter(&filter);
+  esp_wifi_set_promiscuous_rx_cb(&onPromiscuous);
+  if (esp_wifi_set_promiscuous(true) == ESP_OK) {
+    Serial.println("[probe] listening for phone Wi-Fi probes");
+  } else {
+    Serial.println("[probe] promiscuous mode unavailable");
   }
 }
 
@@ -592,6 +674,8 @@ bool gWelcomed = false;
 uint32_t gLastSend = 0;
 uint32_t gRejectedUntil = 0;
 uint32_t gLastWelcome = 0;
+uint32_t gLastStatus = 0;
+uint32_t gIdentifyUntil = 0;  // millis() deadline, 0 = not identifying
 
 void sendHello() {
   JsonDocument doc;
@@ -659,6 +743,87 @@ void sendSightings() {
   gSocket.sendTXT(text);
 }
 
+void sendProbes() {
+  struct Item {
+    std::string key;
+    Probe p;
+  };
+  std::vector<Item> items;
+  const uint32_t now = millis();
+  {
+    std::lock_guard<std::mutex> guard(gProbeLock);
+    for (auto it = gProbes.begin(); it != gProbes.end();) {
+      const uint32_t age = now - it->second.lastSeenMs;
+      if (age > kForgetMs) {
+        it = gProbes.erase(it);
+        continue;
+      }
+      if (age <= kFreshMs) items.push_back({it->first, it->second});
+      ++it;
+    }
+  }
+  // Sent even when empty: the batch is the complete current list.
+  std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+    return a.p.rssi > b.p.rssi;
+  });
+  if (items.size() > kMaxProbeItems) items.resize(kMaxProbeItems);
+
+  JsonDocument doc;
+  doc["t"] = "probes";
+  doc["v"] = kProtocolVersion;
+  doc["from"] = gNodeId;
+  doc["ch"] = WiFi.channel();
+  JsonArray list = doc["items"].to<JsonArray>();
+  for (const Item& item : items) {
+    JsonObject o = list.add<JsonObject>();
+    o["id"] = item.key;
+    o["rssi"] = static_cast<int>(lroundf(item.p.rssi));
+    o["n"] = item.p.count;
+    if (item.p.randomized) o["rnd"] = 1;
+  }
+  String text;
+  serializeJson(doc, text);
+  gSocket.sendTXT(text);
+}
+
+size_t freshProbeCount() {
+  size_t n = 0;
+  const uint32_t now = millis();
+  std::lock_guard<std::mutex> guard(gProbeLock);
+  for (const auto& e : gProbes) {
+    if (now - e.second.lastSeenMs <= kFreshMs) n++;
+  }
+  return n;
+}
+
+// The node's own health, so the app can warn before a node drops out.
+void sendStatus() {
+  size_t ble = 0;
+  size_t wifi = 0;
+  const uint32_t now = millis();
+  {
+    std::lock_guard<std::mutex> guard(gLock);
+    for (const auto& e : gSightings) {
+      if (now - e.second.lastSeenMs > kFreshMs) continue;
+      (e.second.wifi ? wifi : ble)++;
+    }
+  }
+  JsonDocument doc;
+  doc["t"] = "status";
+  doc["v"] = kProtocolVersion;
+  doc["from"] = gNodeId;
+  doc["fw"] = kFirmwareVersion;
+  doc["up"] = now / 1000;
+  doc["wrssi"] = WiFi.isConnected() ? WiFi.RSSI() : 0;
+  doc["heap"] = ESP.getFreeHeap() / 1024;
+  doc["ble"] = ble;
+  doc["wifi"] = wifi;
+  doc["probe"] = freshProbeCount();
+  String text;
+  serializeJson(doc, text);
+  gSocket.sendTXT(text);
+}
+
 void onSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   switch (type) {
     case WStype_CONNECTED:
@@ -679,6 +844,14 @@ void onSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
         gLastWelcome = millis();
         Serial.printf("[hall] joined room %s\n",
                       static_cast<const char*>(doc["room"] | ""));
+        gLastStatus = 0;  // report health right away
+      } else if (strcmp(t, "identify") == 0) {
+        const uint32_t secs = doc["secs"] | 10;
+        const uint32_t ms = std::min<uint32_t>(secs * 1000UL, kMaxIdentifyMs);
+        gIdentifyUntil = millis() + std::max<uint32_t>(ms, 1000);
+        if (gIdentifyUntil == 0) gIdentifyUntil = 1;
+        Serial.printf("[hall] identify: flickering LED for %u s\n",
+                      static_cast<unsigned>(ms / 1000));
       } else if (strcmp(t, "reject") == 0) {
         Serial.printf(
             "[hall] REJECTED (%s): wrong node key? Hold BOOT 3 s to fix.\n",
@@ -778,6 +951,7 @@ void loop() {
       wifiLostAt = 0;
       gLastWelcome = now;  // give the hub time before self-healing
       connectHub();        // the gateway is only known now
+      startProbeSniffing();
     } else {
       Serial.println("[wifi] lost, retrying");
       wifiLostAt = now == 0 ? 1 : now;
@@ -809,10 +983,20 @@ void loop() {
       now - gLastSend >= kSendEveryMs) {
     gLastSend = now;
     sendSightings();
+    sendProbes();
+  }
+  if (gWelcomed && WiFi.scanComplete() != WIFI_SCAN_RUNNING &&
+      (gLastStatus == 0 || now - gLastStatus >= kStatusEveryMs)) {
+    gLastStatus = now == 0 ? 1 : now;
+    sendStatus();
   }
 
-  gLed = gWelcomed ? LedMode::live
-                   : connected ? LedMode::noHub
-                               : LedMode::noWifi;
+  if (gIdentifyUntil != 0 && static_cast<int32_t>(now - gIdentifyUntil) >= 0) {
+    gIdentifyUntil = 0;
+  }
+  gLed = gIdentifyUntil != 0 ? LedMode::identify
+         : gWelcomed         ? LedMode::live
+         : connected         ? LedMode::noHub
+                             : LedMode::noWifi;
   delay(5);
 }

@@ -13,7 +13,18 @@ class NodeAlertTracker {
 
   static const int alertRssi = -75;
   static const int hotspotAlertRssi = -80;
+
+  /// A phone's Wi-Fi probe this strong is a few metres from the node.
+  static const int probeAlertRssi = -65;
+
+  /// Phones probe from a new random address on most scans, so one phone
+  /// would look like many "new" devices: at most one probe alert per node
+  /// in this time.
+  static const Duration probeCooldown = Duration(minutes: 2);
   static const Duration confirmSpan = Duration(seconds: 3);
+
+  /// Probes arrive in 2 s batches; two batches confirm a probe.
+  static const Duration probeConfirmSpan = Duration(seconds: 2);
 
   /// An address silent at least this long may reappear as a new one.
   static const Duration rotationGap = Duration(seconds: 5);
@@ -22,11 +33,18 @@ class NodeAlertTracker {
   static const Duration forgetAfter = Duration(minutes: 15);
 
   final Map<String, Map<String, _Track>> _nodes = {};
+  final Map<String, DateTime> _lastProbeAlert = {};
 
-  void reset() => _nodes.clear();
+  void reset() {
+    _nodes.clear();
+    _lastProbeAlert.clear();
+  }
 
   /// Forgets one node (it left the hall).
-  void forgetNode(String nodeId) => _nodes.remove(nodeId);
+  void forgetNode(String nodeId) {
+    _nodes.remove(nodeId);
+    _lastProbeAlert.remove(nodeId);
+  }
 
   /// Feeds one batch from [nodeId]; returns the alerts it raises.
   List<NewDeviceAlert> onSightings({
@@ -69,6 +87,16 @@ class NodeAlertTracker {
       if (d.isBle && t.lastSeen.difference(t.firstSeen) < confirmSpan) {
         continue;
       }
+      if (d.isWifiProbe) {
+        if (t.lastSeen.difference(t.firstSeen) < probeConfirmSpan) continue;
+        final last = _lastProbeAlert[nodeId];
+        if (last != null && now.difference(last) < probeCooldown) {
+          // Same phone, new address (most likely): don't alert again.
+          t.alerted = true;
+          continue;
+        }
+        _lastProbeAlert[nodeId] = now;
+      }
       t.alerted = true;
       alerts.add(
         NewDeviceAlert(
@@ -85,6 +113,7 @@ class NodeAlertTracker {
   }
 
   static bool _strongEnough(ScannedDeviceModel d) => switch (d.transport) {
+    DeviceTransport.wifi when d.isWifiProbe => d.rssi >= probeAlertRssi,
     DeviceTransport.wifi =>
       d.deviceType == WirelessClassifier.hotspotType &&
           d.rssi >= hotspotAlertRssi,

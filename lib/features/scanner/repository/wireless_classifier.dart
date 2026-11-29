@@ -1,3 +1,4 @@
+import 'package:exam_guard/features/scanner/model/scanned_device_model.dart';
 import 'package:exam_guard/features/scanner/repository/bluetooth_device_inspector.dart';
 
 /// Pure classification rules for classic Bluetooth and Wi-Fi results.
@@ -24,6 +25,10 @@ class WirelessClassifier {
 
   /// Fixed infrastructure (school/office router). Listed, not suspicious.
   static const String accessPointType = 'Wi-Fi Access Point';
+
+  /// A phone's Wi-Fi probe request (it is looking for networks), heard by
+  /// an ESP32 node.
+  static const String probeType = ScannedDeviceModel.wifiProbeType;
 
   // ── Classic Bluetooth ────────────────────────────────────────────────
 

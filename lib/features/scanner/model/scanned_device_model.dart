@@ -28,14 +28,42 @@ class ScannedDeviceModel {
 
   bool get isBle => transport == DeviceTransport.ble;
 
+  /// False when this BLE address can't be one that changes every few
+  /// minutes. Only "resolvable private" addresses rotate: their first hex
+  /// digit is 4–7. Public and static addresses (e.g. a smart band's
+  /// `C4:…` or `E8:…`) never do, so a second device with the same name is
+  /// a different device. Ids that aren't a full MAC (iOS gives a UUID)
+  /// can't be checked and may rotate.
+  bool get mayRotate {
+    if (!isBle) return false;
+    final parts = id.split(':');
+    if (parts.length != 6 || id.length != 17) return true;
+    final first = int.tryParse(id[0], radix: 16);
+    return first == null || (first >= 4 && first <= 7);
+  }
+
   /// The radio address: the BLE/classic MAC, or the Wi-Fi BSSID (the [id]
   /// of a Wi-Fi network carries a `wifi:` prefix so it never clashes with a
   /// Bluetooth address).
-  String get address =>
-      id.startsWith(wifiIdPrefix) ? id.substring(wifiIdPrefix.length) : id;
+  String get address => id.startsWith(wifiIdPrefix)
+      ? id.substring(wifiIdPrefix.length)
+      : id.startsWith(probeIdPrefix)
+      ? id.substring(probeIdPrefix.length)
+      : id;
 
   /// Prefix of [id] for Wi-Fi access points.
   static const String wifiIdPrefix = 'wifi:';
+
+  /// Prefix of [id] for a phone's Wi-Fi probe request heard by a sensor
+  /// node (transport [DeviceTransport.wifi]).
+  static const String probeIdPrefix = 'probe:';
+
+  /// A phone looking for Wi-Fi networks (heard by an ESP32 node).
+  bool get isWifiProbe => id.startsWith(probeIdPrefix);
+
+  /// Category of a phone's Wi-Fi probe request. Contains "Smartphone" so
+  /// phone filters include it.
+  static const String wifiProbeType = 'Smartphone Wi-Fi Probe';
 
   /// Manufacturer of a classic Bluetooth device whose vendor is unknown.
   static const String genericBluetoothManufacturer = 'Generic Bluetooth';
@@ -76,6 +104,7 @@ class ScannedDeviceModel {
     if (name.trim().isNotEmpty) return name.trim();
 
     final suffix = id.length >= 5 ? id.substring(id.length - 5) : id;
+    if (isWifiProbe) return 'Phone Wi-Fi signal ($suffix)';
     if (transport == DeviceTransport.wifi) return 'Hidden Wi-Fi ($suffix)';
     if (manufacturer.contains('Apple')) {
       return deviceType.contains('Audio')

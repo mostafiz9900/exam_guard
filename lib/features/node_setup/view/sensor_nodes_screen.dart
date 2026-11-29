@@ -353,16 +353,12 @@ class _NodeList extends StatelessWidget {
                 ),
               ),
               for (final n in nodes)
-                row(
-                  name: n.name,
-                  status: 'node_status_live'.tr(
-                    args: {
-                      'count':
-                          '${state.remoteDevices.where((d) => d.sourceId == n.id).length}',
-                    },
-                  ),
-                  color: AppColors.success,
-                  icon: Icons.sensors_rounded,
+                _LiveNodeTile(
+                  node: n,
+                  heard: state.remoteDevices
+                      .where((d) => d.sourceId == n.id)
+                      .length,
+                  health: state.nodeHealth[n.id],
                 ),
               for (final o in state.offlineNodes)
                 row(
@@ -381,6 +377,239 @@ class _NodeList extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A live node: what it hears, its health report, and a button that blinks
+/// its light so it can be found among several.
+class _LiveNodeTile extends ConsumerWidget {
+  const _LiveNodeTile({
+    required this.node,
+    required this.heard,
+    required this.health,
+  });
+
+  final HallMember node;
+  final int heard;
+  final NodeHealth? health;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final h = health;
+    final stale = h != null && h.isStale(DateTime.now());
+    final warnings = <String>[
+      if (h != null && !stale && h.wifiQuality == NodeWifiQuality.weak)
+        'node_health_warn_weak'.tr(),
+      if (h != null && !stale && h.isLowMemory) 'node_health_warn_memory'.tr(),
+      if (stale) 'node_health_warn_stale'.tr(),
+    ];
+    final color = warnings.isEmpty ? AppColors.success : Colors.orange.shade700;
+
+    return Padding(
+      key: Key('node_tile_${node.id}'),
+      padding: EdgeInsets.symmetric(vertical: 6.h),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: color.withValues(alpha: 0.15),
+                child: Icon(Icons.sensors_rounded, color: color),
+              ),
+              SizedBox(width: AppDimens.spacingSmall),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      node.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'node_status_live'.tr(args: {'count': '$heard'}),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.success,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: Key('node_identify_${node.id}'),
+                tooltip: 'node_identify'.tr(),
+                onPressed: () => _identify(context, ref),
+                icon: const Icon(Icons.lightbulb_outline_rounded),
+              ),
+            ],
+          ),
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: 48.w, top: 4.h),
+            child: h == null
+                ? Text(
+                    'node_health_waiting'.tr(),
+                    style: textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6.w,
+                        runSpacing: 4.h,
+                        children: [
+                          _HealthChip(
+                            icon: _wifiIcon(h.wifiQuality),
+                            label: h.wifiRssi == 0
+                                ? 'node_health_wifi_unknown'.tr()
+                                : 'node_health_wifi'.tr(
+                                    args: {
+                                      'quality':
+                                          'node_wifi_${h.wifiQuality.name}'
+                                              .tr(),
+                                      'rssi': '${h.wifiRssi}',
+                                    },
+                                  ),
+                            color: h.wifiQuality == NodeWifiQuality.weak
+                                ? Colors.orange.shade700
+                                : null,
+                          ),
+                          _HealthChip(
+                            icon: Icons.timer_outlined,
+                            label: 'node_health_uptime'.tr(
+                              args: {'time': _uptimeText(h.uptime)},
+                            ),
+                          ),
+                          _HealthChip(
+                            icon: Icons.bluetooth_searching_rounded,
+                            label: 'node_health_heard'.tr(
+                              args: {
+                                'ble': '${h.bleCount}',
+                                'wifi': '${h.wifiCount}',
+                              },
+                            ),
+                          ),
+                          if (h.probeCount > 0)
+                            _HealthChip(
+                              icon: Icons.smartphone_rounded,
+                              label: 'node_health_probes'.tr(
+                                args: {'count': '${h.probeCount}'},
+                              ),
+                            ),
+                          _HealthChip(
+                            icon: h.isOutdated
+                                ? Icons.system_update_rounded
+                                : Icons.memory_rounded,
+                            label: h.isOutdated
+                                ? 'node_health_fw_old'.tr(
+                                    args: {
+                                      'fw': h.firmware,
+                                      'latest': NodeHealth.latestFirmware,
+                                    },
+                                  )
+                                : 'node_health_fw'.tr(args: {'fw': h.firmware}),
+                            color: h.isOutdated ? colors.primary : null,
+                          ),
+                        ],
+                      ),
+                      for (final w in warnings)
+                        Padding(
+                          padding: EdgeInsets.only(top: 4.h),
+                          child: Text(
+                            w,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: Colors.orange.shade800,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _identify(BuildContext context, WidgetRef ref) {
+    final sent = ref.read(hallViewModelProvider.notifier).identifyNode(node.id);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            sent
+                ? 'node_identify_sent'.tr(args: {'name': node.name})
+                : 'node_identify_failed'.tr(),
+          ),
+        ),
+      );
+  }
+
+  static IconData _wifiIcon(NodeWifiQuality q) => switch (q) {
+    NodeWifiQuality.good => Icons.network_wifi_rounded,
+    NodeWifiQuality.fair => Icons.network_wifi_2_bar_rounded,
+    NodeWifiQuality.weak => Icons.network_wifi_1_bar_rounded,
+  };
+
+  static String _uptimeText(Duration d) {
+    if (d.inDays > 0) {
+      return 'node_uptime_days'.tr(
+        args: {'d': '${d.inDays}', 'h': '${d.inHours % 24}'},
+      );
+    }
+    if (d.inHours > 0) {
+      return 'node_uptime_hours'.tr(
+        args: {'h': '${d.inHours}', 'm': '${d.inMinutes % 60}'},
+      );
+    }
+    return 'node_uptime_minutes'.tr(args: {'m': '${d.inMinutes}'});
+  }
+}
+
+class _HealthChip extends StatelessWidget {
+  const _HealthChip({required this.icon, required this.label, this.color});
+
+  final IconData icon;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final fg = color ?? colors.onSurfaceVariant;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+      decoration: BoxDecoration(
+        color: (color ?? colors.surfaceContainerHighest).withValues(
+          alpha: color == null ? 0.6 : 0.12,
+        ),
+        borderRadius: BorderRadius.circular(AppDimens.radiusSmall),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: fg),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: fg),
+            ),
+          ),
+        ],
       ),
     );
   }

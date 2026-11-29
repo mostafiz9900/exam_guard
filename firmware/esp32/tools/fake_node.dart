@@ -1,7 +1,8 @@
 // A pretend Pahara sensor node, for trying the app without an ESP32.
 //
 // It joins a hosted hall exactly like the firmware (same hello, same
-// sightings every 2 s) and "hears" a few devices, one of them an earpiece
+// sightings every 2 s, health report every 10 s, prints identify requests)
+// and, after 40 s, a phone's Wi-Fi probes (Bluetooth off) and "hears" a few devices, one of them an earpiece
 // that switches on after 20 s so a new-device alert can be seen.
 //
 // 1. Phone: start an exam → Dashboard → Hall link → Host this hall.
@@ -53,16 +54,46 @@ Future<void> main(List<String> args) async {
   );
 
   Timer? timer;
+  Timer? statusTimer;
+  // A phone with Bluetooth off but Wi-Fi on appears after 40 s, with a new
+  // random address every 20 s (like real phones).
+  bool phoneProbeOn() =>
+      DateTime.now().difference(started) > const Duration(seconds: 40);
+  String probeMac() {
+    final round = DateTime.now().difference(started).inSeconds ~/ 20;
+    return 'DA:00:00:00:00:${(round % 256).toRadixString(16).padLeft(2, '0')}';
+  }
+
+  void sendStatus() => socket.add(
+    jsonEncode({
+      't': 'status',
+      'v': 1,
+      'from': id,
+      'fw': '1.3.0',
+      'up': DateTime.now().difference(started).inSeconds,
+      'wrssi': -60 - random.nextInt(8),
+      'heap': 150,
+      'ble': 2,
+      'wifi': 1,
+      'probe': phoneProbeOn() ? 1 : 0,
+    }),
+  );
   socket.listen(
     (data) {
       final msg = jsonDecode(data as String) as Map<String, Object?>;
       switch (msg['t']) {
         case 'welcome':
           stdout.writeln('joined room ${msg['room']} — sending every 2 s');
+          sendStatus();
+          statusTimer ??= Timer.periodic(
+            const Duration(seconds: 10),
+            (_) => sendStatus(),
+          );
           timer ??= Timer.periodic(const Duration(seconds: 2), (_) {
             int rssi(int base) => base + random.nextInt(7) - 3;
             final earpieceOn =
-                DateTime.now().difference(started) > const Duration(seconds: 20);
+                DateTime.now().difference(started) >
+                const Duration(seconds: 20);
             socket.add(
               jsonEncode({
                 't': 'sightings',
@@ -91,7 +122,22 @@ Future<void> main(List<String> args) async {
                 ],
               }),
             );
+            socket.add(
+              jsonEncode({
+                't': 'probes',
+                'v': 1,
+                'from': id,
+                'items': [
+                  if (phoneProbeOn())
+                    {'id': probeMac(), 'rssi': rssi(earBase), 'n': 1, 'rnd': 1},
+                ],
+              }),
+            );
           });
+        case 'identify':
+          stdout.writeln(
+            'identify: the LED would flicker for ${msg['secs']} s',
+          );
         case 'reject':
           stderr.writeln('rejected (${msg['reason']}): wrong node key?');
           exit(1);
@@ -99,6 +145,7 @@ Future<void> main(List<String> args) async {
     },
     onDone: () {
       timer?.cancel();
+      statusTimer?.cancel();
       stdout.writeln('hall closed');
       exit(0);
     },

@@ -23,3 +23,5 @@ test/features/hall_map/ — `MAP_SHOTS=<dir>` for screenshots.
 
 ## Changelog
 - 2026-11-01 created
+- 2026-11-29 phone Wi-Fi probes from nodes (fw 1.3.0) appear as located devices automatically (they are remote devices and not room equipment). Distance uses the BLE path-loss model — phone Wi-Fi transmits stronger, so probes read closer than they are.
+

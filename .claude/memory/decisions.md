@@ -53,3 +53,9 @@
 - **Kept**: Dart package `exam_guard` (imports only; renaming conflicts with teammates' branches), platform channel names `exam_guard/*`, project folder.
 - **Compatibility**: `AppBrand.isNodeName` and `HallInvite.parse` still accept `ExamGuard…` / `examguard://`.
 - Store docs: docs/store/ (listings, privacy policy + Blogger HTML, data safety, rating, review notes, release checklist).
+
+#### 2026-11-29 — Node health + identify before probe sniffing / OTA
+- **Decision**: First ESP32 feature after real-hardware connect = health report + LED identify (no new hardware). Probe sniffing, node-moved alert, remote restart, OTA stay in the backlog.
+- **Why**: Lowest risk, makes multi-node setup easier and the app more professional; owner chose it.
+- **SIM-only phones**: cannot be listed by any phone package or plain ESP32 (2.4 GHz only; cellular identity needs an IMSI catcher — illegal). Only an AD8317/8318 RF detector on a node can report *events* (time, zone, strength), not devices. Backlog #4.
+

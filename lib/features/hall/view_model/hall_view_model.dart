@@ -24,6 +24,7 @@ class HallState {
     this.remoteDevices = const [],
     this.remoteAlerts = const [],
     this.offlineNodes = const [],
+    this.nodeHealth = const {},
     this.errorKey,
     required this.selfId,
     required this.nodeKey,
@@ -47,6 +48,9 @@ class HallState {
 
   /// Nodes that were in the hall and are gone now, oldest first.
   final List<OfflineNode> offlineNodes;
+
+  /// Last health report per live node id (firmware 1.2.0+ only).
+  final Map<String, NodeHealth> nodeHealth;
 
   /// Translation key of the last problem, or null.
   final String? errorKey;
@@ -74,6 +78,7 @@ class HallState {
     List<RemoteDevice>? remoteDevices,
     List<RemoteAlert>? remoteAlerts,
     List<OfflineNode>? offlineNodes,
+    Map<String, NodeHealth>? nodeHealth,
     String? Function()? errorKey,
     String? nodeKey,
   }) => HallState(
@@ -85,6 +90,7 @@ class HallState {
     remoteDevices: remoteDevices ?? this.remoteDevices,
     remoteAlerts: remoteAlerts ?? this.remoteAlerts,
     offlineNodes: offlineNodes ?? this.offlineNodes,
+    nodeHealth: nodeHealth ?? this.nodeHealth,
     errorKey: errorKey != null ? errorKey() : this.errorKey,
     selfId: selfId,
     nodeKey: nodeKey ?? this.nodeKey,
@@ -135,6 +141,7 @@ class HallViewModel extends Notifier<HallState> {
   /// Every node seen in this hall, so one that disappears can be flagged.
   final Map<String, HallMember> _everNodes = {};
   final Map<String, OfflineNode> _offline = {};
+  final Map<String, NodeHealth> _health = {};
 
   @override
   HallState build() {
@@ -257,12 +264,26 @@ class HallViewModel extends Notifier<HallState> {
       members: _memberList(),
       remoteDevices: _remoteList(),
       offlineNodes: _updateNodePresence(),
+      nodeHealth: _healthMap(),
     );
   }
 
   void _onHubMessage(LinkMessage m) {
     if (!ref.mounted || state.role != HallRole.host) return;
     final type = HallProtocol.typeOf(m.json);
+    if (type == HallProtocol.identify) {
+      _forwardIdentify(HallProtocol.identifyTargetOf(m.json));
+      return;
+    }
+    if (type == HallProtocol.nodeStatus || type == HallProtocol.probes) {
+      // Only nodes send these; a phone can't speak for one.
+      if (_members[m.peerId]?.kind != HallMemberKind.node) return;
+      final relayed = {...m.json, 'from': m.peerId};
+      _repo.hub.broadcast(relayed, except: m.peerId);
+      _apply(relayed);
+      if (type == HallProtocol.probes) _probeAlertsForNode(m.peerId, relayed);
+      return;
+    }
     if (type != HallProtocol.sightings && type != HallProtocol.alert) return;
     // The hub, not the sender, says who sent it.
     final relayed = {...m.json, 'from': m.peerId};
@@ -271,6 +292,22 @@ class HallViewModel extends Notifier<HallState> {
     if (type == HallProtocol.sightings &&
         _members[m.peerId]?.kind == HallMemberKind.node) {
       _alertForNode(m.peerId, relayed);
+    }
+  }
+
+  void _probeAlertsForNode(String nodeId, Map<String, Object?> probes) {
+    final scan = _latestScan;
+    final alerts = _nodeAlerts.onSightings(
+      nodeId: nodeId,
+      devices: HallProtocol.decodeProbes(probes),
+      now: DateTime.now(),
+      baselineAt: scan?.baselineAt,
+      isTrusted: (_) => false,
+    );
+    for (final a in alerts) {
+      final msg = HallProtocol.encodeAlert(nodeId, a);
+      _repo.hub.broadcast(msg);
+      _apply(msg);
     }
   }
 
@@ -384,8 +421,12 @@ class HallViewModel extends Notifier<HallState> {
           members: _memberList(),
           remoteDevices: _remoteList(),
           offlineNodes: _updateNodePresence(),
+          nodeHealth: _healthMap(),
         );
-      case HallProtocol.sightings || HallProtocol.alert:
+      case HallProtocol.sightings ||
+          HallProtocol.alert ||
+          HallProtocol.nodeStatus ||
+          HallProtocol.probes:
         _apply(json);
     }
   }
@@ -461,8 +502,11 @@ class HallViewModel extends Notifier<HallState> {
     final now = DateTime.now();
     switch (HallProtocol.typeOf(json)) {
       case HallProtocol.sightings:
-        // A batch is the source's complete current list.
-        _remote.removeWhere((_, d) => d.sourceId == from);
+        // A batch is the source's complete current list (probes come in
+        // their own batches).
+        _remote.removeWhere(
+          (_, d) => d.sourceId == from && !d.device.isWifiProbe,
+        );
         for (final d in HallProtocol.decodeSightings(json)) {
           final r = RemoteDevice(
             device: d,
@@ -479,6 +523,27 @@ class HallViewModel extends Notifier<HallState> {
         _addRemoteAlert(
           RemoteAlert(alert: alert, sourceId: from, sourceName: source),
         );
+      case HallProtocol.probes:
+        if (_members[from]?.kind != HallMemberKind.node) return;
+        _remote.removeWhere(
+          (_, d) => d.sourceId == from && d.device.isWifiProbe,
+        );
+        for (final d in HallProtocol.decodeProbes(json, receivedAt: now)) {
+          final r = RemoteDevice(
+            device: d,
+            sourceId: from,
+            sourceName: source,
+            receivedAt: now,
+          );
+          _remote[r.key] = r;
+        }
+        state = state.copyWith(remoteDevices: _remoteList());
+      case HallProtocol.nodeStatus:
+        if (_members[from]?.kind != HallMemberKind.node) return;
+        final health = HallProtocol.decodeNodeStatus(json, receivedAt: now);
+        if (health == null) return;
+        _health[from] = health;
+        state = state.copyWith(nodeHealth: _healthMap());
     }
   }
 
@@ -513,6 +578,30 @@ class HallViewModel extends Notifier<HallState> {
     state = state.copyWith(
       remoteAlerts: [for (final a in state.remoteAlerts) a.acknowledged()],
     );
+  }
+
+  /// Blinks [nodeId]'s light for a few seconds so it can be found. A member
+  /// phone asks the host, which forwards it (nodes only talk to the hub).
+  /// Returns false when the node isn't live in this hall.
+  bool identifyNode(String nodeId) {
+    if (_members[nodeId]?.kind != HallMemberKind.node) return false;
+    if (state.role == HallRole.host) return _forwardIdentify(nodeId);
+    if (state.status != HallLinkStatus.connected) return false;
+    _repo.client.send(HallProtocol.encodeIdentify(nodeId));
+    return true;
+  }
+
+  bool _forwardIdentify(String? nodeId) {
+    if (nodeId == null || _members[nodeId]?.kind != HallMemberKind.node) {
+      return false;
+    }
+    _repo.hub.sendTo(nodeId, HallProtocol.encodeIdentify(nodeId));
+    return true;
+  }
+
+  Map<String, NodeHealth> _healthMap() {
+    _health.removeWhere((id, _) => _members[id]?.kind != HallMemberKind.node);
+    return Map.unmodifiable(_health);
   }
 
   /// Makes a new node key; nodes must be reconfigured with it.
@@ -622,6 +711,7 @@ class HallViewModel extends Notifier<HallState> {
     _nodeAlerts.reset();
     _everNodes.clear();
     _offline.clear();
+    _health.clear();
   }
 }
 
